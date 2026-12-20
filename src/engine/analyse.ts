@@ -146,10 +146,11 @@ async function runPool(db: Db, work: GameWork[], options: AnalyseOptions, stoppe
         for (let attempt = 0; attempt < 2 && at < game.todo.length; attempt++) {
           try {
             engine ??= await UciEngine.start({ path: enginePath })
-            await engine.newGame()
             for (; at < game.todo.length; at++) {
               if (halt()) return
               const { ply, fenKey } = game.todo[at]
+              // Cleared before every position, so results are reproducible (see newGame).
+              await engine.newGame()
               const result = await engine.search({ start: game.start, moves: game.moves.slice(0, ply), nodes: NODES, multipv: MULTIPV })
               storeEvaluation(db, fenKey, engine.name, result)
               crashes = 0

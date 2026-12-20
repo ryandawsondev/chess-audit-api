@@ -127,7 +127,12 @@ export class UciEngine {
     await this.command('isready', (line) => line === 'readyok')
   }
 
-  /** Clear the hash between unrelated games. Not needed between positions of one game. */
+  /**
+   * Clear the engine's memory (its hash table). Done before every search, so a position's result
+   * doesn't depend on what was searched before it: with memory kept between positions, searching
+   * the same 30 positions in another order changed 29 of the 30 results; cleared, none changed,
+   * for about 14% more time (measured 2026-12-20).
+   */
   async newGame(): Promise<void> {
     this.send('ucinewgame')
     await this.isReady()

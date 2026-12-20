@@ -40,7 +40,7 @@ The order is the preference: Lichess's searches are usually far deeper. Lichess'
 
 ### Why a node budget
 
-Our own searches stop after 50,000 nodes rather than after a time. That way, the same position gets the same answer however busy the computer is. Measured against searches 20 times larger, 50,000 nodes finds about 88% of moves that lose 10% or more win chance, enough to count patterns over many games, though any single evaluation can be wrong.
+Our own searches stop after 50,000 nodes rather than after a time. That way, and because the engine's memory is cleared before every position, the same position gets the same answer however busy the computer is and whatever was searched before it. (Evaluations stored before 0.2.1 kept the memory between positions of a game, so they can differ slightly from a new search.) Measured against searches 20 times larger, 50,000 nodes finds about 88% of moves that lose 10% or more win chance, enough to count patterns over many games, though any single evaluation can be wrong.
 
 ### Game history
 
