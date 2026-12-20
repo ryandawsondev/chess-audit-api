@@ -1,0 +1,176 @@
+/** Analyse games: find the positions nobody has evaluated yet and search them on a pool of engines. */
+import type { Db } from '../db.ts'
+import { fetchTablebase, inTablebase } from '../lichess/tablebase.ts'
+import { evaluationsOf, isCovered, MULTIPV, NODES, storeEvaluation } from './evaluations.ts'
+import { Chess } from 'chess.js'
+import { fenKey, replay, STANDARD_START, terminalState, type ReplayedGame } from './replay.ts'
+import { UciEngine } from './uci.ts'
+
+export interface LoadedGame extends ReplayedGame {
+  /** False if a move couldn't be replayed, so the positions stop early. */
+  complete: boolean
+}
+
+export function loadGame(db: Db, id: string): LoadedGame {
+  const sans = db.prepare('SELECT san FROM moves WHERE game_id = ? ORDER BY ply').all(id).map((r) => String(r.san))
+  const initial = db.prepare('SELECT initial_fen FROM games WHERE id = ?').get(id)?.initial_fen as string | null
+  const game = replay(sans, initial)
+  return { ...game, complete: game.positions.length === sans.length + 1 }
+}
+
+interface GameWork {
+  id: string
+  start: string
+  moves: string[]
+  todo: { ply: number; fenKey: string }[]
+}
+
+export interface AnalyseOptions {
+  enginePath: string | null
+  engines: number
+  shouldStop?: () => boolean
+  onProgress?: (stage: string, done: number, total: number) => void
+  /** Ask Lichess for exact results in endgames. Default: true. */
+  tablebase?: boolean
+}
+
+export interface AnalyseSummary {
+  games_analysed: number
+  games_failed: number
+  positions_searched: number
+  tablebase_failed: number
+}
+
+const tick = () => new Promise((resolve) => setImmediate(resolve))
+/** Crashes in a row, across all engines, before a run gives up. */
+export const MAX_CONSECUTIVE_CRASHES = 3
+
+/** Games are analysed in the order given. Results are saved as they come, so a stopped run carries on later. */
+export async function analyseGames(db: Db, lichess: Db | null, ids: string[], options: AnalyseOptions): Promise<AnalyseSummary> {
+  const stopped = () => options.shouldStop?.() ?? false
+  const markDone = db.prepare('UPDATE games SET analysed_at = ? WHERE id = ?')
+  const claimed = new Set<string>()
+  const work: GameWork[] = []
+  const endgames = new Set<string>()
+
+  for (const [i, id] of ids.entries()) {
+    if (stopped()) break
+    const game = loadGame(db, id)
+    const todo: GameWork['todo'] = []
+    for (const p of game.positions) {
+      if (p.terminal) continue
+      if (inTablebase(p.fen)) endgames.add(p.fen)
+      if (claimed.has(p.fenKey) || isCovered(evaluationsOf(db, lichess, p.fenKey))) continue
+      claimed.add(p.fenKey) // shared by several games: searched once
+      todo.push({ ply: p.ply, fenKey: p.fenKey })
+    }
+    work.push({
+      id, todo,
+      start: game.start === STANDARD_START ? 'startpos' : game.start,
+      moves: game.positions.map((p) => p.moveUci).filter((m) => m !== null)
+    })
+    options.onProgress?.('preparing', i + 1, ids.length)
+    await tick() // replaying is slow work; let downloads and heartbeats through
+  }
+
+  const searched = await runPool(db, work, options, stopped)
+
+  let tablebaseFailed = 0
+  if (options.tablebase !== false) {
+    let done = 0
+    for (const fen of endgames) {
+      if (stopped()) break
+      try {
+        await fetchTablebase(db, fen, { maxWaitMs: 90_000 })
+      } catch {
+        tablebaseFailed++ // an optional extra: the analysis stands without it
+      }
+      options.onProgress?.('tablebase', ++done, endgames.size)
+    }
+  }
+
+  let analysed = 0
+  if (!stopped()) {
+    for (const { id } of work) {
+      const ready = loadGame(db, id).positions.every((p) => p.terminal || isCovered(evaluationsOf(db, lichess, p.fenKey)))
+      if (ready) {
+        markDone.run(Date.now(), id)
+        analysed++
+      }
+      await tick()
+    }
+  }
+  return { games_analysed: analysed, games_failed: ids.length - analysed, positions_searched: searched, tablebase_failed: tablebaseFailed }
+}
+
+export interface EvaluateSummary {
+  positions: number
+  positions_searched: number
+}
+
+/** Positions with no game around them, as in a batch job: searched without history. */
+export async function evaluatePositions(db: Db, lichess: Db | null, fens: string[], options: AnalyseOptions): Promise<EvaluateSummary> {
+  const seen = new Set<string>()
+  const work: GameWork[] = []
+  for (const fen of fens) {
+    const key = fenKey(fen)
+    const chess = new Chess(fen)
+    if (seen.has(key) || terminalState(chess) || isCovered(evaluationsOf(db, lichess, key))) continue
+    seen.add(key)
+    work.push({ id: key, start: fen, moves: [], todo: [{ ply: 0, fenKey: key }] })
+  }
+  const searched = await runPool(db, work, options, () => options.shouldStop?.() ?? false)
+  return { positions: fens.length, positions_searched: searched }
+}
+
+async function runPool(db: Db, work: GameWork[], options: AnalyseOptions, stopped: () => boolean): Promise<number> {
+  const queue = work.filter((w) => w.todo.length > 0)
+  const total = queue.reduce((n, w) => n + w.todo.length, 0)
+  if (total === 0 || stopped()) return 0
+  if (!options.enginePath) throw new Error('Stockfish not found. Run `npm run install-stockfish` or set STOCKFISH_PATH.')
+  const enginePath = options.enginePath
+
+  let done = 0
+  let next = 0
+  let crashes = 0
+  const failure: { error: Error | null } = { error: null }
+  const halt = () => failure.error !== null || stopped()
+
+  const worker = async () => {
+    let engine: UciEngine | null = null
+    try {
+      while (next < queue.length && !halt()) {
+        const game = queue[next++]
+        let at = 0
+        // A crash gets one retry on a fresh engine, then the game is skipped.
+        for (let attempt = 0; attempt < 2 && at < game.todo.length; attempt++) {
+          try {
+            engine ??= await UciEngine.start({ path: enginePath })
+            await engine.newGame()
+            for (; at < game.todo.length; at++) {
+              if (halt()) return
+              const { ply, fenKey } = game.todo[at]
+              const result = await engine.search({ start: game.start, moves: game.moves.slice(0, ply), nodes: NODES, multipv: MULTIPV })
+              storeEvaluation(db, fenKey, engine.name, result)
+              crashes = 0
+              options.onProgress?.('searching', ++done, total)
+            }
+          } catch (error) {
+            engine?.kill()
+            engine = null
+            if (++crashes >= MAX_CONSECUTIVE_CRASHES) {
+              failure.error ??= new Error(`The engine failed ${crashes} times in a row. Last error: ${error instanceof Error ? error.message : error}`)
+            }
+            if (halt()) return
+          }
+        }
+      }
+    } finally {
+      await engine?.quit()
+    }
+  }
+  // allSettled: every engine must have shut down before this returns or throws.
+  await Promise.allSettled(Array.from({ length: Math.max(1, Math.min(options.engines, queue.length)) }, worker))
+  if (failure.error) throw failure.error
+  return done
+}

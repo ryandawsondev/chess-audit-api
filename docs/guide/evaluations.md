@@ -1,0 +1,51 @@
+# Evaluations
+
+An evaluation is one engine search of one position. A position can have several: they are listed with the preferred one first.
+
+```json
+{
+  "source": "lichess",
+  "engine": "Stockfish, run by Lichess users",
+  "depth": 55,
+  "nodes": 2017890000,
+  "lines": [
+    { "cp": -7, "pv": ["g8f6", "d2d3", "f8c5", "e1g1", "d7d6", "c2c3", "a7a5", "f1e1"] },
+    { "cp": -10, "pv": ["f8c5"] }
+  ]
+}
+```
+
+## Reading the numbers
+
+- **Scores are for the side to move.** `cp` is centipawns: +100 is about a pawn better for the side to move. `mate` is moves to mate: negative if the side to move gets mated. A line has one or the other.
+- **`lines` are ranked**, best first. With two lines, the gap between them shows whether only one move holds. Lichess's lines after the first often have only their first move.
+- **`pv`** is the line the engine expects, in UCI notation.
+- **`wdl`**, on our own searches, is Stockfish's win, draw and loss estimate per 1000 games, for the side to move.
+- **`depth`** and **`nodes`** say how hard the engine looked. A line can have its own `depth`, lower than the search's: a node limit can stop a search before a lower-ranked line reaches the full depth.
+
+Nothing else is worked out. Turning these into a judgement of the move played (how much it lost, whether it was a mistake) is up to the program using the API.
+
+## A move's score
+
+[Evaluate a move](/reference/analysis/move) and each move in a [game analysis](/reference/analysis/game) give the move's score for the side that played it. When the position's preferred search ranked the move, that line is used, so the move and the best move are scored by the same search. Otherwise it is the next position's preferred search, turned round. The reply says which with `from`.
+
+## Where they come from
+
+| Source | Engine | Typical depth | When |
+| --- | --- | --- | --- |
+| `lichess` | Stockfish, run in Lichess users' browsers | 25 to 40, millions of nodes | The position is one of the 419 million in the [Lichess evaluation database](./lichess-data#evaluations) |
+| `stockfish` | Stockfish on your computer, 50,000 nodes, two lines | 11 to 17 | Every position Lichess didn't evaluate with two lines |
+
+The order is the preference: Lichess's searches are usually far deeper. Lichess's deepest search sometimes ranked only one move. Then the deepest Lichess search that ranked two is listed as well, and if there was none, our own. Two searches are never mixed into one evaluation.
+
+### Why a node budget
+
+Our own searches stop after 50,000 nodes rather than after a time. That way, the same position gets the same answer however busy the computer is. Measured against searches 20 times larger, 50,000 nodes finds about 88% of moves that lose 10% or more win chance, enough to count patterns over many games, though any single evaluation can be wrong.
+
+### Game history
+
+When a game is analysed, the engine is given the moves that led to each position, so it sees repetitions. Evaluations are stored by position, not by game, so a position reached in several games is searched once.
+
+## Positions without evaluations
+
+Checkmate, stalemate and positions without enough material to mate have a `terminal` reason and no evaluations.

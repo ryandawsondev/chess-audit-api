@@ -1,0 +1,33 @@
+:root {
+  --vp-font-family-base: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
+  --vp-font-family-mono: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace;
+
+  --vp-c-brand-1: #8a2a5b;
+  --vp-c-brand-2: #a03a6d;
+  --vp-c-brand-3: #8a2a5b;
+  --vp-c-brand-soft: rgba(138, 42, 91, 0.1);
+
+  --vp-home-hero-name-color: var(--vp-c-brand-1);
+}
+
+.dark {
+  --vp-c-brand-1: #eb9cc0;
+  --vp-c-brand-2: #d97fa9;
+  --vp-c-brand-3: #a03a6d;
+  --vp-c-brand-soft: rgba(235, 156, 192, 0.14);
+}
+
+.vp-doc td code {
+  white-space: nowrap;
+}
+
+/* Keep the first column readable when a wide table scrolls on a phone. */
+.vp-doc td {
+  min-width: 7rem;
+}
+
+.disclaimer {
+  margin: 32px 0 0;
+  font-size: 13px;
+  color: var(--vp-c-text-2);
+}

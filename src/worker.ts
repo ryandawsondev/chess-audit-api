@@ -1,0 +1,39 @@
+/**
+ * Runs queued jobs, one download and one analysis at a time. start.ts runs it as a separate
+ * process, so heavy work never slows the API down. It stops when the server goes away.
+ */
+import { PubApiClient } from './chesscom/client.ts'
+import { chesscomUserAgent, DB_PATH, engineCount, LICHESS_DB_PATH, stockfishPath } from './config.ts'
+import { openDb } from './db.ts'
+import { claimNext, recoverStaleJobs, type JobKind } from './jobs/queue.ts'
+import { runJob, type JobContext } from './jobs/run.ts'
+import { openLichessDb } from './lichess/db.ts'
+
+const db = openDb(DB_PATH)
+let stopping = false
+const stop = () => { stopping = true }
+process.on('SIGINT', stop)
+process.on('SIGTERM', stop)
+process.on('disconnect', stop)
+
+const ctx: JobContext = {
+  db,
+  lichess: openLichessDb(LICHESS_DB_PATH),
+  client: new PubApiClient({ userAgent: chesscomUserAgent(), minIntervalMs: 100 }),
+  enginePath: stockfishPath(),
+  engines: engineCount(),
+  stopping: () => stopping
+}
+
+async function lane(kind: JobKind[]) {
+  while (!stopping) {
+    recoverStaleJobs(db)
+    const job = claimNext(db, kind)
+    if (job) await runJob(ctx, job)
+    else await new Promise((resolve) => setTimeout(resolve, 500))
+  }
+}
+await Promise.all([lane(['sync']), lane(['analysis', 'evaluate'])])
+ctx.lichess?.close()
+db.close()
+if (process.connected) process.disconnect()

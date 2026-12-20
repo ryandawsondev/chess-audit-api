@@ -1,0 +1,3813 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "chess-audit-api",
+    "version": "0.2.0",
+    "description": "Chess.com and Lichess games, engine analysis and Lichess data. Evaluations are given as the engines produced them, with no judgement of the moves.",
+    "license": {
+      "name": "Data: see /sources in the docs"
+    }
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:3200"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Players"
+    },
+    {
+      "name": "Games"
+    },
+    {
+      "name": "Engine analysis"
+    },
+    {
+      "name": "Lichess data"
+    },
+    {
+      "name": "Jobs and server"
+    }
+  ],
+  "security": [
+    {},
+    {
+      "bearerAuth": []
+    }
+  ],
+  "paths": {
+    "/player/{site}/{username}/sync": {
+      "post": {
+        "operationId": "players_sync",
+        "summary": "Download a player",
+        "description": "Fetch a player and their games from Chess.com or Lichess.",
+        "tags": [
+          "Players"
+        ],
+        "parameters": [
+          {
+            "name": "site",
+            "in": "path",
+            "required": true,
+            "description": "Where the player plays: chesscom or lichess",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "chesscom",
+                "lichess"
+              ]
+            }
+          },
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "description": "Username on that site",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[\\w-]{1,50})$"
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "description": "Only games from this month on, as YYYY-MM",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\d{4}-(0[1-9]|1[0-2]))$"
+            }
+          },
+          {
+            "name": "full",
+            "in": "query",
+            "required": false,
+            "description": "Check everything again, not only what is new",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "default": "false"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "The job, new or already under way. Its address is in Location.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/players": {
+      "get": {
+        "operationId": "players_list",
+        "summary": "List of players",
+        "description": "Every downloaded player.",
+        "tags": [
+          "Players"
+        ],
+        "parameters": [
+          {
+            "name": "site",
+            "in": "query",
+            "required": false,
+            "description": "Only players from this site",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "chesscom",
+                "lichess"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlayerList"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified since the ETag sent in If-None-Match."
+          },
+          "default": {
+            "description": "An error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/player/{site}/{username}": {
+      "get": {
+        "operationId": "players_profile",
+        "summary": "Player",
+        "description": "Account details and game counts.",
+        "tags": [
+          "Players"
+        ],
+        "parameters": [
+          {
+            "name": "site",
+            "in": "path",
+            "required": true,
+            "description": "Where the player plays: chesscom or lichess",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "chesscom",
+                "lichess"
+              ]
+            }
+          },
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "description": "Username on that site",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[\\w-]{1,50})$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Player"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified since the ETag sent in If-None-Match."
+          },
+          "default": {
+            "description": "An error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "players_delete",
+        "summary": "Delete a player",
+        "description": "Remove a player and the games only they had.",
+        "tags": [
+          "Players"
+        ],
+        "parameters": [
+          {
+            "name": "site",
+            "in": "path",
+            "required": true,
+            "description": "Where the player plays: chesscom or lichess",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "chesscom",
+                "lichess"
+              ]
+            }
+          },
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "description": "Username on that site",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[\\w-]{1,50})$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletedPlayer"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/player/{site}/{username}/stats": {
+      "get": {
+        "operationId": "players_stats",
+        "summary": "Player stats",
+        "description": "Ratings and records, as the site gives them.",
+        "tags": [
+          "Players"
+        ],
+        "parameters": [
+          {
+            "name": "site",
+            "in": "path",
+            "required": true,
+            "description": "Where the player plays: chesscom or lichess",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "chesscom",
+                "lichess"
+              ]
+            }
+          },
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "description": "Username on that site",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[\\w-]{1,50})$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlayerStats"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified since the ETag sent in If-None-Match."
+          },
+          "default": {
+            "description": "An error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/player/{site}/{username}/games": {
+      "get": {
+        "operationId": "games_list",
+        "summary": "List of games",
+        "description": "A player’s games, newest first.",
+        "tags": [
+          "Games"
+        ],
+        "parameters": [
+          {
+            "name": "site",
+            "in": "path",
+            "required": true,
+            "description": "Where the player plays: chesscom or lichess",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "chesscom",
+                "lichess"
+              ]
+            }
+          },
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "description": "Username on that site",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[\\w-]{1,50})$"
+            }
+          },
+          {
+            "name": "time_class",
+            "in": "query",
+            "required": false,
+            "description": "Only this time class",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "daily",
+                "classical",
+                "rapid",
+                "blitz",
+                "bullet"
+              ]
+            }
+          },
+          {
+            "name": "rated",
+            "in": "query",
+            "required": false,
+            "description": "Only rated, or only casual, games",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
+            "name": "analysed",
+            "in": "query",
+            "required": false,
+            "description": "Only games that have, or have not, been analysed",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "Ended at or after this time, in Unix seconds",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 99999999999
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "Ended before this time, in Unix seconds",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 99999999999
+            }
+          },
+          {
+            "name": "fen",
+            "in": "query",
+            "required": false,
+            "description": "Only games that reached this position, in any move order",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Games per page, up to 200",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Where to carry on. Use the `next` link instead of building this",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\d+~[\\w:-]+)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameList"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified since the ETag sent in If-None-Match."
+          },
+          "default": {
+            "description": "An error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/player/{site}/{username}/games/export": {
+      "get": {
+        "operationId": "games_export",
+        "summary": "Export games",
+        "description": "Many games as one PGN or CSV file.",
+        "tags": [
+          "Games"
+        ],
+        "parameters": [
+          {
+            "name": "site",
+            "in": "path",
+            "required": true,
+            "description": "Where the player plays: chesscom or lichess",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "chesscom",
+                "lichess"
+              ]
+            }
+          },
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "description": "Username on that site",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[\\w-]{1,50})$"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "description": "File format",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pgn",
+                "csv"
+              ],
+              "default": "pgn"
+            }
+          },
+          {
+            "name": "time_class",
+            "in": "query",
+            "required": false,
+            "description": "Only this time class",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "daily",
+                "classical",
+                "rapid",
+                "blitz",
+                "bullet"
+              ]
+            }
+          },
+          {
+            "name": "rated",
+            "in": "query",
+            "required": false,
+            "description": "Only rated, or only casual, games",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
+            "name": "analysed",
+            "in": "query",
+            "required": false,
+            "description": "Only games that have, or have not, been analysed",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "Ended at or after this time, in Unix seconds",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 99999999999
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "Ended before this time, in Unix seconds",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 99999999999
+            }
+          },
+          {
+            "name": "fen",
+            "in": "query",
+            "required": false,
+            "description": "Only games that reached this position",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/x-chess-pgn": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified since the ETag sent in If-None-Match."
+          },
+          "default": {
+            "description": "An error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/player/{site}/{username}/games/archives": {
+      "get": {
+        "operationId": "games_archives",
+        "summary": "Games by month",
+        "description": "How many games are stored for each month.",
+        "tags": [
+          "Games"
+        ],
+        "parameters": [
+          {
+            "name": "site",
+            "in": "path",
+            "required": true,
+            "description": "Where the player plays: chesscom or lichess",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "chesscom",
+                "lichess"
+              ]
+            }
+          },
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "description": "Username on that site",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[\\w-]{1,50})$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArchiveList"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified since the ETag sent in If-None-Match."
+          },
+          "default": {
+            "description": "An error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/player/{site}/{username}/moves": {
+      "get": {
+        "operationId": "games_moves",
+        "summary": "Moves from a position",
+        "description": "What a player, or their opponents, played from a position.",
+        "tags": [
+          "Games"
+        ],
+        "parameters": [
+          {
+            "name": "site",
+            "in": "path",
+            "required": true,
+            "description": "Where the player plays: chesscom or lichess",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "chesscom",
+                "lichess"
+              ]
+            }
+          },
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "description": "Username on that site",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[\\w-]{1,50})$"
+            }
+          },
+          {
+            "name": "fen",
+            "in": "query",
+            "required": true,
+            "description": "Position as a FEN. The two move counters can be left out",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "by",
+            "in": "query",
+            "required": false,
+            "description": "Whose moves: the player’s, or their opponents’",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "player",
+                "opponent"
+              ],
+              "default": "player"
+            }
+          },
+          {
+            "name": "time_class",
+            "in": "query",
+            "required": false,
+            "description": "Only this time class",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "daily",
+                "classical",
+                "rapid",
+                "blitz",
+                "bullet"
+              ]
+            }
+          },
+          {
+            "name": "rated",
+            "in": "query",
+            "required": false,
+            "description": "Only rated, or only casual, games",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "Ended at or after this time, in Unix seconds",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 99999999999
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "Ended before this time, in Unix seconds",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 99999999999
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlayerMoves"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified since the ETag sent in If-None-Match."
+          },
+          "default": {
+            "description": "An error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/game/{id}": {
+      "get": {
+        "operationId": "games_game",
+        "summary": "Game",
+        "description": "One game, with moves and clock times.",
+        "tags": [
+          "Games"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Game ID, from the game list",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[\\w:-]{1,80})$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Game"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified since the ETag sent in If-None-Match."
+          },
+          "default": {
+            "description": "An error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/game/{id}/pgn": {
+      "get": {
+        "operationId": "games_pgn",
+        "summary": "Game PGN",
+        "description": "One game as a PGN file.",
+        "tags": [
+          "Games"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Game ID, from the game list",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[\\w:-]{1,80})$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/x-chess-pgn": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified since the ETag sent in If-None-Match."
+          },
+          "default": {
+            "description": "An error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/player/{site}/{username}/analysis": {
+      "post": {
+        "operationId": "analysis_start_player",
+        "summary": "Analyse a player’s games",
+        "description": "Analyse the most recent games.",
+        "tags": [
+          "Engine analysis"
+        ],
+        "parameters": [
+          {
+            "name": "site",
+            "in": "path",
+            "required": true,
+            "description": "Where the player plays: chesscom or lichess",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "chesscom",
+                "lichess"
+              ]
+            }
+          },
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "description": "Username on that site",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[\\w-]{1,50})$"
+            }
+          },
+          {
+            "name": "time_class",
+            "in": "query",
+            "required": false,
+            "description": "Only this time class",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "daily",
+                "classical",
+                "rapid",
+                "blitz",
+                "bullet"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "How many recent games, up to 1000",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 100
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "The job, new or already under way. Its address is in Location.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/game/{id}/analysis": {
+      "post": {
+        "operationId": "analysis_start_game",
+        "summary": "Analyse one game",
+        "description": "Analyse a single game.",
+        "tags": [
+          "Engine analysis"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Game ID, from the game list",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[\\w:-]{1,80})$"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "The job, new or already under way. Its address is in Location.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "analysis_game",
+        "summary": "Game analysis",
+        "description": "Every position of a game, with its evaluations.",
+        "tags": [
+          "Engine analysis"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Game ID, from the game list",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[\\w:-]{1,80})$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameAnalysis"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified since the ETag sent in If-None-Match."
+          },
+          "default": {
+            "description": "An error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/position/evaluation": {
+      "get": {
+        "operationId": "analysis_position",
+        "summary": "Evaluate a position",
+        "description": "Evaluations of any position.",
+        "tags": [
+          "Engine analysis"
+        ],
+        "parameters": [
+          {
+            "name": "fen",
+            "in": "query",
+            "required": true,
+            "description": "Position as a FEN. The two move counters can be left out",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "description": "Which evaluations to return",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "any",
+                "lichess",
+                "stockfish"
+              ],
+              "default": "any"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PositionEvaluation"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified since the ETag sent in If-None-Match."
+          },
+          "default": {
+            "description": "An error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/position/move": {
+      "get": {
+        "operationId": "analysis_move",
+        "summary": "Evaluate a move",
+        "description": "The score of one move, for the side playing it.",
+        "tags": [
+          "Engine analysis"
+        ],
+        "parameters": [
+          {
+            "name": "fen",
+            "in": "query",
+            "required": true,
+            "description": "Position as a FEN. The two move counters can be left out",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "move",
+            "in": "query",
+            "required": true,
+            "description": "The move, in SAN (Nf6) or UCI (g8f6)",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[\\w+#=-]{2,10})$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveEvaluation"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified since the ETag sent in If-None-Match."
+          },
+          "default": {
+            "description": "An error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/positions/evaluation": {
+      "post": {
+        "operationId": "analysis_start_batch",
+        "summary": "Evaluate many positions",
+        "description": "Evaluate a list of positions as a job.",
+        "tags": [
+          "Engine analysis"
+        ],
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "description": "One FEN per line, up to 1000",
+          "content": {
+            "text/plain": {
+              "schema": {
+                "type": "string",
+                "maxLength": 262144
+              },
+              "example": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\nr1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3"
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The job, new or already under way. Its address is in Location.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/job/{id}/evaluations": {
+      "get": {
+        "operationId": "analysis_batch",
+        "summary": "Batch results",
+        "description": "The evaluations from a batch job.",
+        "tags": [
+          "Engine analysis"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Job ID, from the request that started it",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\d{1,15})$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchEvaluations"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified since the ETag sent in If-None-Match."
+          },
+          "default": {
+            "description": "An error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/position/human-moves": {
+      "get": {
+        "operationId": "analysis_human_moves",
+        "summary": "Likely human moves",
+        "description": "How likely a player of a given rating is to play each move.",
+        "tags": [
+          "Engine analysis"
+        ],
+        "parameters": [
+          {
+            "name": "fen",
+            "in": "query",
+            "required": true,
+            "description": "Position as a FEN. The two move counters can be left out",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "rating",
+            "in": "query",
+            "required": false,
+            "description": "The rating of the player to move",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000,
+              "default": 1500
+            }
+          },
+          {
+            "name": "opponent_rating",
+            "in": "query",
+            "required": false,
+            "description": "Their opponent’s rating. Default: the same",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "speed",
+            "in": "query",
+            "required": false,
+            "description": "Which Maia-2 model",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "rapid",
+                "blitz"
+              ],
+              "default": "rapid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HumanMoves"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified since the ETag sent in If-None-Match."
+          },
+          "default": {
+            "description": "An error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/position/opening": {
+      "get": {
+        "operationId": "lichess_opening",
+        "summary": "Opening of a position",
+        "description": "Whether a position is in the openings list.",
+        "tags": [
+          "Lichess data"
+        ],
+        "parameters": [
+          {
+            "name": "fen",
+            "in": "query",
+            "required": true,
+            "description": "Position as a FEN. The two move counters can be left out",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PositionOpening"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified since the ETag sent in If-None-Match."
+          },
+          "default": {
+            "description": "An error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/openings": {
+      "get": {
+        "operationId": "lichess_openings",
+        "summary": "Search openings",
+        "description": "Named opening lines.",
+        "tags": [
+          "Lichess data"
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "query",
+            "required": false,
+            "description": "Words in the name",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:.{1,100})$"
+            }
+          },
+          {
+            "name": "eco",
+            "in": "query",
+            "required": false,
+            "description": "ECO code, or the start of one",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[A-Ea-e]\\d{0,2})$"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Lines, up to 200",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpeningList"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified since the ETag sent in If-None-Match."
+          },
+          "default": {
+            "description": "An error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/position/explorer": {
+      "get": {
+        "operationId": "lichess_explorer",
+        "summary": "Opening explorer",
+        "description": "How often each move was played, and the results.",
+        "tags": [
+          "Lichess data"
+        ],
+        "parameters": [
+          {
+            "name": "fen",
+            "in": "query",
+            "required": true,
+            "description": "Position as a FEN. The two move counters can be left out",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "database",
+            "in": "query",
+            "required": false,
+            "description": "Masters’ over-the-board games, or Lichess games",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "lichess",
+                "masters"
+              ],
+              "default": "lichess"
+            }
+          },
+          {
+            "name": "speeds",
+            "in": "query",
+            "required": false,
+            "description": "Lichess only. Game speeds, comma separated",
+            "schema": {
+              "type": "string",
+              "pattern": "^(ultraBullet|bullet|blitz|rapid|classical|correspondence)(,(ultraBullet|bullet|blitz|rapid|classical|correspondence))*$"
+            }
+          },
+          {
+            "name": "ratings",
+            "in": "query",
+            "required": false,
+            "description": "Lichess only. Rating groups, comma separated, each the bottom of its range",
+            "schema": {
+              "type": "string",
+              "pattern": "^(0|1000|1200|1400|1600|1800|2000|2200|2500)(,(0|1000|1200|1400|1600|1800|2000|2200|2500))*$"
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "description": "Games from this month on, as YYYY-MM. Masters: from that year",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\d{4}-(0[1-9]|1[0-2]))$"
+            }
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "required": false,
+            "description": "Games up to this month, as YYYY-MM. Masters: up to that year",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\d{4}-(0[1-9]|1[0-2]))$"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Moves, up to 50",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 12
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Explorer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified since the ETag sent in If-None-Match."
+          },
+          "default": {
+            "description": "An error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/position/tablebase": {
+      "get": {
+        "operationId": "lichess_tablebase",
+        "summary": "Endgame tablebase",
+        "description": "Exact result with 7 or fewer pieces.",
+        "tags": [
+          "Lichess data"
+        ],
+        "parameters": [
+          {
+            "name": "fen",
+            "in": "query",
+            "required": true,
+            "description": "Position as a FEN. The two move counters can be left out",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tablebase"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified since the ETag sent in If-None-Match."
+          },
+          "default": {
+            "description": "An error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/puzzle/{id}": {
+      "get": {
+        "operationId": "lichess_puzzle",
+        "summary": "Puzzle",
+        "description": "One puzzle by its ID.",
+        "tags": [
+          "Lichess data"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Lichess puzzle ID",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\w{1,10})$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Puzzle"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified since the ETag sent in If-None-Match."
+          },
+          "default": {
+            "description": "An error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/puzzles": {
+      "get": {
+        "operationId": "lichess_puzzles",
+        "summary": "Find puzzles",
+        "description": "Puzzles from an opening, or from a position.",
+        "tags": [
+          "Lichess data"
+        ],
+        "parameters": [
+          {
+            "name": "opening",
+            "in": "query",
+            "required": false,
+            "description": "Opening tag, from the puzzle openings list",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[\\w-]{1,100})$"
+            }
+          },
+          {
+            "name": "fen",
+            "in": "query",
+            "required": false,
+            "description": "Puzzles that start from this position, after the opponent’s move",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "themes",
+            "in": "query",
+            "required": false,
+            "description": "Theme keys, comma separated. A puzzle needs one of them",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\w+(,\\w+){0,19})$"
+            }
+          },
+          {
+            "name": "min_rating",
+            "in": "query",
+            "required": false,
+            "description": "Lowest puzzle rating",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000,
+              "default": 1000
+            }
+          },
+          {
+            "name": "max_rating",
+            "in": "query",
+            "required": false,
+            "description": "Highest puzzle rating",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000,
+              "default": 2000
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Puzzles per page, up to 100",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Where to carry on. Use the `next` link instead of building this",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\d+~\\w+)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PuzzleList"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified since the ETag sent in If-None-Match."
+          },
+          "default": {
+            "description": "An error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/puzzles/random": {
+      "get": {
+        "operationId": "lichess_puzzle_random",
+        "summary": "Random puzzle",
+        "description": "A puzzle by theme, opening and rating.",
+        "tags": [
+          "Lichess data"
+        ],
+        "parameters": [
+          {
+            "name": "themes",
+            "in": "query",
+            "required": false,
+            "description": "Theme keys, comma separated. A puzzle needs one of them",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\w+(,\\w+){0,19})$"
+            }
+          },
+          {
+            "name": "opening",
+            "in": "query",
+            "required": false,
+            "description": "Opening tag, from the puzzle openings list",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[\\w-]{1,100})$"
+            }
+          },
+          {
+            "name": "min_rating",
+            "in": "query",
+            "required": false,
+            "description": "Lowest puzzle rating",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000,
+              "default": 1000
+            }
+          },
+          {
+            "name": "max_rating",
+            "in": "query",
+            "required": false,
+            "description": "Highest puzzle rating",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000,
+              "default": 2000
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Puzzle"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified since the ETag sent in If-None-Match."
+          },
+          "default": {
+            "description": "An error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/puzzles/themes": {
+      "get": {
+        "operationId": "lichess_puzzle_themes",
+        "summary": "Puzzle themes",
+        "description": "Every theme and how many puzzles it has.",
+        "tags": [
+          "Lichess data"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PuzzleThemes"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified since the ETag sent in If-None-Match."
+          },
+          "default": {
+            "description": "An error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/puzzles/openings": {
+      "get": {
+        "operationId": "lichess_puzzle_openings",
+        "summary": "Puzzle openings",
+        "description": "Every opening tag and how many puzzles it has.",
+        "tags": [
+          "Lichess data"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PuzzleOpenings"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified since the ETag sent in If-None-Match."
+          },
+          "default": {
+            "description": "An error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jobs": {
+      "get": {
+        "operationId": "jobs_list",
+        "summary": "List of jobs",
+        "description": "Downloads, analyses and batches, newest first.",
+        "tags": [
+          "Jobs and server"
+        ],
+        "parameters": [
+          {
+            "name": "username",
+            "in": "query",
+            "required": false,
+            "description": "Only this player’s jobs",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[\\w-]{1,50})$"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Only jobs with this status",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "queued",
+                "running",
+                "cancelling",
+                "done",
+                "failed",
+                "cancelled"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Jobs, up to 100",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobList"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified since the ETag sent in If-None-Match."
+          },
+          "default": {
+            "description": "An error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/job/{id}": {
+      "get": {
+        "operationId": "jobs_job",
+        "summary": "Job",
+        "description": "Progress or result of one job.",
+        "tags": [
+          "Jobs and server"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Job ID, from the request that started it",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\d{1,15})$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified since the ETag sent in If-None-Match."
+          },
+          "default": {
+            "description": "An error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "jobs_cancel",
+        "summary": "Cancel a job",
+        "description": "Stop a job, keeping what it has done.",
+        "tags": [
+          "Jobs and server"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Job ID, from the request that started it",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\d{1,15})$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/job/{id}/events": {
+      "get": {
+        "operationId": "jobs_events",
+        "summary": "Follow a job",
+        "description": "A job’s progress as it happens, as server-sent events.",
+        "tags": [
+          "Jobs and server"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Job ID, from the request that started it",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\d{1,15})$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string",
+                  "description": "Events named `job`, each with a Job as JSON, and `ping` to keep the connection open. The stream ends when the job finishes."
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified since the ETag sent in If-None-Match."
+          },
+          "default": {
+            "description": "An error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/status": {
+      "get": {
+        "operationId": "jobs_status",
+        "summary": "Server status",
+        "description": "What is installed and imported.",
+        "tags": [
+          "Jobs and server"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified since the ETag sent in If-None-Match."
+          },
+          "default": {
+            "description": "An error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/openapi.json": {
+      "get": {
+        "operationId": "jobs_openapi",
+        "summary": "OpenAPI description",
+        "description": "This API as an OpenAPI 3.1 file.",
+        "tags": [
+          "Jobs and server"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenApi"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified since the ETag sent in If-None-Match."
+          },
+          "default": {
+            "description": "An error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Needed when the server sets REQUIRE_API_KEY. Make keys with `npm run keys`."
+      }
+    },
+    "schemas": {
+      "Colour": {
+        "enum": [
+          "white",
+          "black"
+        ],
+        "description": "Response types for every endpoint. The server is type checked against this file, and the OpenAPI file is generated from it. Times are Unix seconds unless the name ends in `_ms`. Optional fields are left out, never null."
+      },
+      "Site": {
+        "enum": [
+          "chesscom",
+          "lichess"
+        ]
+      },
+      "TimeClass": {
+        "enum": [
+          "daily",
+          "classical",
+          "rapid",
+          "blitz",
+          "bullet"
+        ],
+        "description": "Lichess's ultraBullet counts as bullet, and its correspondence as daily."
+      },
+      "ApiError": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "number",
+            "description": "Same as the HTTP status."
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "description": "Any response that isn't 2xx or 304."
+      },
+      "Player": {
+        "type": "object",
+        "properties": {
+          "@id": {
+            "type": "string"
+          },
+          "site": {
+            "$ref": "#/components/schemas/Site"
+          },
+          "url": {
+            "type": "string",
+            "description": "Profile page on the site."
+          },
+          "username": {
+            "type": "string",
+            "description": "Lower case."
+          },
+          "player_id": {
+            "type": "number",
+            "description": "Chess.com only. Stays the same if the username changes."
+          },
+          "title": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "avatar": {
+            "type": "string"
+          },
+          "joined": {
+            "type": "number"
+          },
+          "last_online": {
+            "type": "number"
+          },
+          "synced_at": {
+            "type": "number",
+            "description": "When the last download finished. Missing until one has."
+          },
+          "games": {
+            "type": "object",
+            "properties": {
+              "total": {
+                "type": "number"
+              },
+              "analysed": {
+                "type": "number"
+              },
+              "by_time_class": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "number"
+                }
+              }
+            },
+            "required": [
+              "total",
+              "analysed",
+              "by_time_class"
+            ]
+          }
+        },
+        "required": [
+          "@id",
+          "site",
+          "url",
+          "username",
+          "games"
+        ]
+      },
+      "PlayerList": {
+        "type": "object",
+        "properties": {
+          "players": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Player"
+            }
+          }
+        },
+        "required": [
+          "players"
+        ]
+      },
+      "PlayerStats": {
+        "type": "object",
+        "additionalProperties": {},
+        "description": "Passed through from the site: Chess.com's player stats, or Lichess's `perfs` and `count`."
+      },
+      "DeletedPlayer": {
+        "type": "object",
+        "properties": {
+          "site": {
+            "$ref": "#/components/schemas/Site"
+          },
+          "username": {
+            "type": "string"
+          },
+          "games_deleted": {
+            "type": "number",
+            "description": "Games removed. Games another downloaded player also played stay."
+          }
+        },
+        "required": [
+          "site",
+          "username",
+          "games_deleted"
+        ]
+      },
+      "GamePlayer": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string"
+          },
+          "rating": {
+            "type": "number",
+            "description": "Rating after the game."
+          },
+          "result": {
+            "type": "string",
+            "description": "Chess.com's result code, such as win, resigned or timeout. Lichess results are given the same codes."
+          }
+        },
+        "required": [
+          "username",
+          "result"
+        ]
+      },
+      "GameSummary": {
+        "type": "object",
+        "properties": {
+          "@id": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "site": {
+            "$ref": "#/components/schemas/Site"
+          },
+          "url": {
+            "type": "string",
+            "description": "Game page on the site."
+          },
+          "white": {
+            "$ref": "#/components/schemas/GamePlayer"
+          },
+          "black": {
+            "$ref": "#/components/schemas/GamePlayer"
+          },
+          "accuracies": {
+            "type": "object",
+            "properties": {
+              "white": {
+                "type": "number"
+              },
+              "black": {
+                "type": "number"
+              }
+            },
+            "description": "Chess.com's own figures, where it had already worked them out."
+          },
+          "start_time": {
+            "type": "number",
+            "description": "Daily and correspondence games only."
+          },
+          "end_time": {
+            "type": "number"
+          },
+          "time_control": {
+            "type": "string"
+          },
+          "time_class": {
+            "type": "string"
+          },
+          "rules": {
+            "type": "string",
+            "description": "`chess` for standard games, else the variant."
+          },
+          "rated": {
+            "type": "boolean"
+          },
+          "opening": {
+            "type": "object",
+            "properties": {
+              "eco": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "description": "The site's name for the opening."
+          },
+          "termination": {
+            "type": "string"
+          },
+          "plies": {
+            "type": "number",
+            "description": "Number of half-moves."
+          },
+          "analysed": {
+            "type": "boolean"
+          },
+          "reached_at_ply": {
+            "type": "number",
+            "description": "With the `fen` filter: the half-move at which the game first reached the position."
+          }
+        },
+        "required": [
+          "@id",
+          "id",
+          "site",
+          "url",
+          "white",
+          "black",
+          "end_time",
+          "time_control",
+          "time_class",
+          "rules",
+          "plies",
+          "analysed"
+        ]
+      },
+      "GameMove": {
+        "type": "object",
+        "properties": {
+          "ply": {
+            "type": "number",
+            "description": "1 for the first move."
+          },
+          "colour": {
+            "$ref": "#/components/schemas/Colour"
+          },
+          "san": {
+            "type": "string"
+          },
+          "clock_ms": {
+            "type": "number",
+            "description": "Time left after the move. Live games only."
+          },
+          "spent_ms": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "ply",
+          "colour",
+          "san"
+        ]
+      },
+      "Game": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/GameSummary"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "initial_fen": {
+                "type": "string",
+                "description": "Only if the game didn't start from the normal position."
+              },
+              "final_fen": {
+                "type": "string"
+              },
+              "tournament": {
+                "type": "string"
+              },
+              "match": {
+                "type": "string"
+              },
+              "moves": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/GameMove"
+                }
+              }
+            },
+            "required": [
+              "final_fen",
+              "moves"
+            ]
+          }
+        ]
+      },
+      "GameList": {
+        "type": "object",
+        "properties": {
+          "games": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GameSummary"
+            }
+          },
+          "next": {
+            "type": "string",
+            "description": "The next page. Missing on the last one."
+          }
+        },
+        "required": [
+          "games"
+        ]
+      },
+      "ArchiveList": {
+        "type": "object",
+        "properties": {
+          "archives": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "year": {
+                  "type": "number"
+                },
+                "month": {
+                  "type": "number"
+                },
+                "games": {
+                  "type": "number"
+                },
+                "fetched_at": {
+                  "type": "number",
+                  "description": "Chess.com only: when the month was last downloaded."
+                }
+              },
+              "required": [
+                "year",
+                "month",
+                "games"
+              ]
+            },
+            "description": "Months with stored games, oldest first."
+          }
+        },
+        "required": [
+          "archives"
+        ]
+      },
+      "Results": {
+        "type": "object",
+        "properties": {
+          "games": {
+            "type": "number"
+          },
+          "wins": {
+            "type": "number"
+          },
+          "draws": {
+            "type": "number"
+          },
+          "losses": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "games",
+          "wins",
+          "draws",
+          "losses"
+        ],
+        "description": "Counts of games, from the downloaded player's side."
+      },
+      "PlayerMoves": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Results"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "fen": {
+                "type": "string"
+              },
+              "side_to_move": {
+                "$ref": "#/components/schemas/Colour"
+              },
+              "by": {
+                "enum": [
+                  "player",
+                  "opponent"
+                ]
+              },
+              "ended_here": {
+                "type": "number",
+                "description": "Games that ended in this position."
+              },
+              "moves": {
+                "type": "array",
+                "items": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Results"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "uci": {
+                          "type": "string"
+                        },
+                        "san": {
+                          "type": "string"
+                        },
+                        "last_played": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "uci",
+                        "san",
+                        "last_played"
+                      ]
+                    }
+                  ]
+                },
+                "description": "Most played first. Results are always the downloaded player's."
+              }
+            },
+            "required": [
+              "fen",
+              "side_to_move",
+              "by",
+              "ended_here",
+              "moves"
+            ]
+          }
+        ]
+      },
+      "EvaluationLine": {
+        "type": "object",
+        "properties": {
+          "cp": {
+            "type": "number",
+            "description": "Centipawns for the side to move. Missing when there is a forced mate."
+          },
+          "mate": {
+            "type": "number",
+            "description": "Moves to mate. Negative if the side to move gets mated."
+          },
+          "wdl": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number",
+                "title": "win"
+              },
+              {
+                "type": "number",
+                "title": "draw"
+              },
+              {
+                "type": "number",
+                "title": "loss"
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3,
+            "description": "Stockfish's win, draw and loss estimate per 1000. Our own searches only."
+          },
+          "depth": {
+            "type": "number",
+            "description": "Our own searches only. A node limit can stop a search before a lower-ranked line reaches its full depth."
+          },
+          "pv": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The line, in UCI notation."
+          }
+        },
+        "required": [
+          "pv"
+        ]
+      },
+      "Evaluation": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "enum": [
+              "lichess",
+              "stockfish"
+            ]
+          },
+          "engine": {
+            "type": "string"
+          },
+          "depth": {
+            "type": "number"
+          },
+          "nodes": {
+            "type": "number"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EvaluationLine"
+            },
+            "description": "Best move first."
+          }
+        },
+        "required": [
+          "source",
+          "engine",
+          "depth",
+          "nodes",
+          "lines"
+        ]
+      },
+      "PositionEvaluation": {
+        "type": "object",
+        "properties": {
+          "fen": {
+            "type": "string"
+          },
+          "side_to_move": {
+            "$ref": "#/components/schemas/Colour"
+          },
+          "terminal": {
+            "enum": [
+              "checkmate",
+              "stalemate",
+              "draw"
+            ],
+            "description": "Why the game is over here. Such positions have no evaluations."
+          },
+          "evaluations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Evaluation"
+            },
+            "description": "Preferred one first."
+          }
+        },
+        "required": [
+          "fen",
+          "side_to_move",
+          "evaluations"
+        ]
+      },
+      "MoveScore": {
+        "type": "object",
+        "properties": {
+          "cp": {
+            "type": "number"
+          },
+          "mate": {
+            "type": "number"
+          },
+          "wdl": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number",
+                "title": "win"
+              },
+              {
+                "type": "number",
+                "title": "draw"
+              },
+              {
+                "type": "number",
+                "title": "loss"
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "terminal": {
+            "enum": [
+              "checkmate",
+              "stalemate",
+              "draw"
+            ],
+            "description": "The move ends the game."
+          },
+          "from": {
+            "enum": [
+              "ranked_line",
+              "next_position"
+            ],
+            "description": "`ranked_line`: the position's preferred search ranked this move, so it is scored by the same search as the best move. `next_position`: the preferred search of the position after it, turned round."
+          },
+          "rank": {
+            "type": "number",
+            "description": "1 for the engine's best move. `ranked_line` only."
+          },
+          "source": {
+            "enum": [
+              "lichess",
+              "stockfish"
+            ]
+          },
+          "depth": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "from"
+        ],
+        "description": "The score of one move, for the side that played it."
+      },
+      "AnalysedPosition": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PositionEvaluation"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "ply": {
+                "type": "number",
+                "description": "Half-moves played before this position. 0 is the start."
+              },
+              "legal_moves": {
+                "type": "number"
+              },
+              "move": {
+                "type": "object",
+                "properties": {
+                  "san": {
+                    "type": "string"
+                  },
+                  "uci": {
+                    "type": "string"
+                  },
+                  "score": {
+                    "$ref": "#/components/schemas/MoveScore"
+                  }
+                },
+                "required": [
+                  "san",
+                  "uci"
+                ],
+                "description": "The move played from here, and its score when known. Missing in the last position."
+              },
+              "in_book": {
+                "type": "boolean",
+                "description": "The game is still on a named Lichess opening line."
+              },
+              "tablebase": {
+                "$ref": "#/components/schemas/TablebaseResult",
+                "description": "With 7 or fewer pieces, if Lichess has answered."
+              }
+            },
+            "required": [
+              "ply",
+              "legal_moves",
+              "in_book"
+            ]
+          }
+        ]
+      },
+      "GameAnalysis": {
+        "type": "object",
+        "properties": {
+          "@id": {
+            "type": "string"
+          },
+          "game": {
+            "type": "string",
+            "description": "The game this belongs to."
+          },
+          "analysed_at": {
+            "type": "number"
+          },
+          "complete": {
+            "type": "boolean",
+            "description": "False if a move couldn't be read, so the positions stop early."
+          },
+          "opening": {
+            "$ref": "#/components/schemas/Opening",
+            "description": "The last named Lichess opening the game reached."
+          },
+          "positions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AnalysedPosition"
+            }
+          }
+        },
+        "required": [
+          "@id",
+          "game",
+          "analysed_at",
+          "complete",
+          "positions"
+        ]
+      },
+      "MoveEvaluation": {
+        "type": "object",
+        "properties": {
+          "fen": {
+            "type": "string"
+          },
+          "move": {
+            "type": "object",
+            "properties": {
+              "san": {
+                "type": "string"
+              },
+              "uci": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "san",
+              "uci"
+            ]
+          },
+          "score": {
+            "$ref": "#/components/schemas/MoveScore"
+          },
+          "evaluations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Evaluation"
+            },
+            "description": "The position's own evaluations, preferred first, so the move can be compared with the best."
+          }
+        },
+        "required": [
+          "fen",
+          "move",
+          "score",
+          "evaluations"
+        ]
+      },
+      "BatchEvaluations": {
+        "type": "object",
+        "properties": {
+          "job": {
+            "type": "string"
+          },
+          "positions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PositionEvaluation"
+            },
+            "description": "In the order sent. Positions not searched yet have no evaluations."
+          }
+        },
+        "required": [
+          "job",
+          "positions"
+        ]
+      },
+      "HumanMoves": {
+        "type": "object",
+        "properties": {
+          "fen": {
+            "type": "string"
+          },
+          "side_to_move": {
+            "$ref": "#/components/schemas/Colour"
+          },
+          "model": {
+            "type": "string"
+          },
+          "rating": {
+            "type": "number"
+          },
+          "opponent_rating": {
+            "type": "number"
+          },
+          "expected_score": {
+            "type": "number",
+            "description": "Maia-2's expected score for the side to move, from 0 to 1."
+          },
+          "moves": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "uci": {
+                  "type": "string"
+                },
+                "san": {
+                  "type": "string"
+                },
+                "probability": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "uci",
+                "san",
+                "probability"
+              ]
+            },
+            "description": "Every legal move, most likely first. Probabilities add up to about 1."
+          }
+        },
+        "required": [
+          "fen",
+          "side_to_move",
+          "model",
+          "rating",
+          "opponent_rating",
+          "expected_score",
+          "moves"
+        ]
+      },
+      "Opening": {
+        "type": "object",
+        "properties": {
+          "eco": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "eco",
+          "name"
+        ]
+      },
+      "PositionOpening": {
+        "type": "object",
+        "properties": {
+          "fen": {
+            "type": "string"
+          },
+          "in_book": {
+            "type": "boolean",
+            "description": "The position is on a named line."
+          },
+          "opening": {
+            "$ref": "#/components/schemas/Opening",
+            "description": "Set when a named line ends exactly here."
+          }
+        },
+        "required": [
+          "fen",
+          "in_book"
+        ]
+      },
+      "OpeningList": {
+        "type": "object",
+        "properties": {
+          "openings": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Opening"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "pgn": {
+                      "type": "string"
+                    },
+                    "uci": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "fen": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "pgn",
+                    "uci",
+                    "fen"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "openings"
+        ]
+      },
+      "Explorer": {
+        "type": "object",
+        "properties": {
+          "fen": {
+            "type": "string"
+          },
+          "database": {
+            "enum": [
+              "masters",
+              "lichess"
+            ]
+          },
+          "white": {
+            "type": "number",
+            "description": "Games from this position, by result."
+          },
+          "draws": {
+            "type": "number"
+          },
+          "black": {
+            "type": "number"
+          },
+          "moves": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "uci": {
+                  "type": "string"
+                },
+                "san": {
+                  "type": "string"
+                },
+                "white": {
+                  "type": "number"
+                },
+                "draws": {
+                  "type": "number"
+                },
+                "black": {
+                  "type": "number"
+                },
+                "average_rating": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "uci",
+                "san",
+                "white",
+                "draws",
+                "black"
+              ]
+            },
+            "description": "Most played first."
+          },
+          "top_games": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string"
+                },
+                "white": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "rating": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "rating"
+                  ]
+                },
+                "black": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "rating": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "rating"
+                  ]
+                },
+                "winner": {
+                  "$ref": "#/components/schemas/Colour",
+                  "description": "Missing for a draw."
+                },
+                "year": {
+                  "type": "number"
+                },
+                "month": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "url",
+                "white",
+                "black"
+              ]
+            },
+            "description": "Notable games, highest rated first."
+          },
+          "opening": {
+            "$ref": "#/components/schemas/Opening"
+          },
+          "fetched_at": {
+            "type": "number",
+            "description": "When Lichess was asked. Answers are kept for a week (masters: a month)."
+          }
+        },
+        "required": [
+          "fen",
+          "database",
+          "white",
+          "draws",
+          "black",
+          "moves",
+          "top_games",
+          "fetched_at"
+        ]
+      },
+      "TablebaseResult": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": "string",
+            "description": "Lichess's own category for the side to move, such as win or cursed-win."
+          },
+          "result": {
+            "enum": [
+              "win",
+              "draw",
+              "loss"
+            ],
+            "description": "The result under the 50-move rule. Missing if Lichess isn't sure."
+          },
+          "dtz": {
+            "type": "number",
+            "description": "Half-moves to a capture or pawn move."
+          },
+          "dtm": {
+            "type": "number",
+            "description": "Half-moves to mate."
+          }
+        },
+        "required": [
+          "category"
+        ]
+      },
+      "Tablebase": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TablebaseResult"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "fen": {
+                "type": "string"
+              },
+              "moves": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "san": {
+                      "type": "string"
+                    },
+                    "uci": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "enum": [
+                        "win",
+                        "draw",
+                        "loss"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "san",
+                    "uci"
+                  ]
+                },
+                "description": "Every legal move. `result` is for the side making the move."
+              }
+            },
+            "required": [
+              "fen",
+              "moves"
+            ]
+          }
+        ]
+      },
+      "Puzzle": {
+        "type": "object",
+        "properties": {
+          "@id": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string",
+            "description": "Puzzle page on Lichess."
+          },
+          "id": {
+            "type": "string"
+          },
+          "fen": {
+            "type": "string",
+            "description": "The position before the opponent's move."
+          },
+          "moves": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The opponent's move, then the solution, in UCI notation."
+          },
+          "rating": {
+            "type": "number",
+            "description": "Puzzle rating. Not comparable with game ratings."
+          },
+          "popularity": {
+            "type": "number",
+            "description": "From -100 to 100."
+          },
+          "plays": {
+            "type": "number"
+          },
+          "themes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "opening_tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "game_url": {
+            "type": "string",
+            "description": "The game it came from."
+          }
+        },
+        "required": [
+          "@id",
+          "url",
+          "id",
+          "fen",
+          "moves",
+          "rating",
+          "popularity",
+          "plays",
+          "themes",
+          "opening_tags"
+        ]
+      },
+      "PuzzleList": {
+        "type": "object",
+        "properties": {
+          "puzzles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Puzzle"
+            },
+            "description": "Lowest rated first."
+          },
+          "next": {
+            "type": "string",
+            "description": "The next page. Missing on the last one."
+          }
+        },
+        "required": [
+          "puzzles"
+        ]
+      },
+      "PuzzleThemes": {
+        "type": "object",
+        "properties": {
+          "themes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "puzzles": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "key",
+                "name",
+                "puzzles"
+              ]
+            }
+          }
+        },
+        "required": [
+          "themes"
+        ]
+      },
+      "PuzzleOpenings": {
+        "type": "object",
+        "properties": {
+          "openings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "puzzles": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "key",
+                "name",
+                "puzzles"
+              ]
+            }
+          }
+        },
+        "required": [
+          "openings"
+        ]
+      },
+      "Job": {
+        "type": "object",
+        "properties": {
+          "@id": {
+            "type": "string"
+          },
+          "id": {
+            "type": "number"
+          },
+          "kind": {
+            "enum": [
+              "sync",
+              "analysis",
+              "evaluate"
+            ]
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "running",
+              "cancelling",
+              "done",
+              "failed",
+              "cancelled"
+            ]
+          },
+          "params": {
+            "type": "object",
+            "properties": {
+              "site": {
+                "$ref": "#/components/schemas/Site"
+              },
+              "username": {
+                "type": "string"
+              },
+              "game_id": {
+                "type": "string"
+              },
+              "time_class": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "number"
+              },
+              "full": {
+                "type": "boolean"
+              },
+              "since": {
+                "type": "string"
+              },
+              "positions": {
+                "type": "number"
+              },
+              "checksum": {
+                "type": "string"
+              }
+            },
+            "description": "What was asked for."
+          },
+          "progress": {
+            "type": "object",
+            "properties": {
+              "stage": {
+                "type": "string"
+              },
+              "done": {
+                "type": "number"
+              },
+              "total": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "stage",
+              "done",
+              "total"
+            ],
+            "description": "While running. `stage` is downloading, preparing, searching or tablebase."
+          },
+          "result": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            },
+            "description": "When done. Counts of what was downloaded or analysed."
+          },
+          "error": {
+            "type": "string",
+            "description": "When failed."
+          },
+          "created_at": {
+            "type": "number"
+          },
+          "started_at": {
+            "type": "number"
+          },
+          "finished_at": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "@id",
+          "id",
+          "kind",
+          "status",
+          "params",
+          "created_at"
+        ]
+      },
+      "JobList": {
+        "type": "object",
+        "properties": {
+          "jobs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Job"
+            }
+          }
+        },
+        "required": [
+          "jobs"
+        ]
+      },
+      "Status": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string"
+          },
+          "stockfish": {
+            "type": "boolean"
+          },
+          "maia": {
+            "type": "boolean",
+            "description": "Maia-2 is set up."
+          },
+          "chesscom_contact": {
+            "type": "boolean",
+            "description": "False if CHESSCOM_CONTACT isn't set."
+          },
+          "lichess_token": {
+            "type": "boolean",
+            "description": "False if LICHESS_TOKEN isn't set. The opening explorer needs it."
+          },
+          "keys_required": {
+            "type": "boolean",
+            "description": "Every request needs an API key."
+          },
+          "lichess": {
+            "type": "object",
+            "properties": {
+              "openings": {
+                "type": "object",
+                "properties": {
+                  "lines": {
+                    "type": "number"
+                  },
+                  "imported_at": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "lines",
+                  "imported_at"
+                ]
+              },
+              "puzzles": {
+                "type": "object",
+                "properties": {
+                  "puzzles": {
+                    "type": "number"
+                  },
+                  "imported_at": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "puzzles",
+                  "imported_at"
+                ]
+              },
+              "evaluations": {
+                "type": "object",
+                "properties": {
+                  "positions": {
+                    "type": "number"
+                  },
+                  "imported_at": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "positions",
+                  "imported_at"
+                ]
+              },
+              "puzzle_index": {
+                "type": "object",
+                "properties": {
+                  "puzzles": {
+                    "type": "number"
+                  },
+                  "built_at": {
+                    "type": "number"
+                  },
+                  "outdated": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "puzzles",
+                  "built_at",
+                  "outdated"
+                ],
+                "description": "The puzzle index for finding puzzles by opening or position."
+              }
+            },
+            "description": "When each Lichess import was made, and its size. Missing if not imported."
+          },
+          "players": {
+            "type": "number"
+          },
+          "games": {
+            "type": "number"
+          },
+          "games_analysed": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "version",
+          "stockfish",
+          "maia",
+          "chesscom_contact",
+          "lichess_token",
+          "keys_required",
+          "lichess",
+          "players",
+          "games",
+          "games_analysed"
+        ]
+      },
+      "OpenApi": {
+        "type": "object",
+        "additionalProperties": {},
+        "description": "An OpenAPI 3.1 document."
+      }
+    }
+  }
+}
