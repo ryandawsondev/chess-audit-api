@@ -1,15 +1,16 @@
 /**
- * Chess.com tournaments and team matches, downloaded as a whole: the event, its standings, and
- * every finished game in it. Games are stored once, shared with any downloaded player who played them.
+ * Chess.com live tournaments and live team matches, downloaded as a whole: the event, its standings,
+ * and every finished game in it. Games are stored once, shared with any downloaded player who played them.
+ * Daily tournaments and daily team matches aren't supported.
  */
 import type * as Api from '../../docs/public/chess-audit-api-types.ts'
 import { transaction, type Db } from '../db.ts'
 import { ORPHAN, storeGame } from '../games/store.ts'
 import { PubApiError, type PubApiClient } from './client.ts'
 import { normalizeGame } from './game.ts'
-import type { DailyMatch, FinishedGame, LiveMatch, MatchBoard, MatchPlayer, MatchTeam, RegistrationPlayer, Tournament, TournamentRound, TournamentRoundGroup } from './types.ts'
+import type { FinishedGame, LiveMatch, MatchBoard, MatchPlayer, MatchTeam, RegistrationPlayer, Tournament, TournamentRound, TournamentRoundGroup } from './types.ts'
 
-export const EVENT_TYPES = ['tournament', 'match', 'live-match'] as const
+export const EVENT_TYPES = ['tournament', 'live-match'] as const
 export type EventType = (typeof EVENT_TYPES)[number]
 
 /** What is stored in `events.info_json`: the event as shown, without what is counted when it is read. */
@@ -27,11 +28,11 @@ export interface EventSyncSummary {
   games_stored: number
 }
 
-const NAME: Record<EventType, string> = { tournament: 'tournament', match: 'daily team match', 'live-match': 'live team match' }
+export const EVENT_NAME: Record<EventType, string> = { tournament: 'tournament', 'live-match': 'live team match' }
 
 export function eventPath(type: EventType, id: string): string {
   const safe = encodeURIComponent(id)
-  return type === 'tournament' ? `/tournament/${safe}` : type === 'match' ? `/match/${safe}` : `/match/live/${safe}`
+  return type === 'tournament' ? `/tournament/${safe}` : `/match/live/${safe}`
 }
 
 /** A game with both results and an end: one still being played has neither. */
@@ -65,13 +66,13 @@ function team(t: MatchTeam<MatchPlayer | RegistrationPlayer>): NonNullable<Api.E
   }
 }
 
-function matchInfo(type: EventType, id: string, m: DailyMatch | LiveMatch): EventInfo {
+function matchInfo(id: string, m: LiveMatch): EventInfo {
   const s = m.settings
-  const timeControl = 'time_increment' in s && s.time_increment ? `${s.time_control}+${s.time_increment}` : String(s.time_control)
+  const timeControl = s.time_increment ? `${s.time_control}+${s.time_increment}` : String(s.time_control)
   return {
-    type, id, name: m.name, url: m.url, status: m.status,
+    type: 'live-match', id, name: m.name, url: m.url, status: m.status,
     time_class: s.time_class, time_control: opt(timeControl), rules: s.rules,
-    start_time: opt(m.start_time), end_time: 'end_time' in m ? opt(m.end_time) : undefined, description: 'description' in m ? opt(m.description) : undefined,
+    start_time: opt(m.start_time), end_time: opt(m.end_time),
     boards: m.boards,
     teams: [team(m.teams.team1), team(m.teams.team2)]
   }
@@ -84,15 +85,16 @@ export async function syncEvent(db: Db, client: PubApiClient, type: EventType, i
   if (known?.status === 'finished' && known.synced_at !== null && !options.full) return summary
 
   const path = eventPath(type, id)
-  let main: Tournament | DailyMatch | LiveMatch
+  let main: Tournament | LiveMatch
   try {
     main = await client.get(path)
   } catch (error) {
-    if (error instanceof PubApiError && error.status === 404) throw new Error(`Chess.com has no ${NAME[type]} "${id}"`)
+    if (error instanceof PubApiError && error.status === 404) throw new Error(`Chess.com has no ${EVENT_NAME[type]} "${id}"`)
     throw error
   }
   summary.pages_fetched++
-  const info = type === 'tournament' ? tournamentInfo(id, main as Tournament) : matchInfo(type, id, main as DailyMatch | LiveMatch)
+  if (type === 'tournament' && (main as Tournament).settings?.time_class === 'daily') throw new Error(`"${id}" is a daily tournament. Daily games aren't supported.`)
+  const info = type === 'tournament' ? tournamentInfo(id, main as Tournament) : matchInfo(id, main as LiveMatch)
   const save = (synced: boolean) => db.prepare(`
     INSERT INTO events (type, id, name, url, status, info_json, synced_at) VALUES (?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (type, id) DO UPDATE SET name = excluded.name, url = excluded.url, status = excluded.status,
@@ -103,7 +105,7 @@ export async function syncEvent(db: Db, client: PubApiClient, type: EventType, i
   const linkGame = db.prepare(`INSERT INTO event_games (type, event_id, game_id, round, grp, board) VALUES (?, ?, ?, ?, ?, ?)
     ON CONFLICT DO UPDATE SET round = excluded.round, grp = excluded.grp, board = excluded.board`)
   const store = (games: unknown[], where: { round?: number; group?: number; board?: number }) => transaction(db, () => {
-    for (const g of games.filter(finished)) {
+    for (const g of games.filter(finished).filter((g) => g.time_class !== 'daily')) {
       const gameId = storeGame(db, 'chesscom', null, normalizeGame(g))
       linkGame.run(type, id, gameId, where.round ?? null, where.group ?? null, where.board ?? null)
       summary.games_stored++
@@ -136,7 +138,7 @@ export async function syncEvent(db: Db, client: PubApiClient, type: EventType, i
       info.rounds!.push({ round: r + 1, groups })
     }
   } else {
-    const boards = (main as DailyMatch | LiveMatch).boards ?? 0
+    const boards = (main as LiveMatch).boards ?? 0
     options.onProgress?.(0, boards)
     // A match still in registration has no boards to read yet.
     for (let b = 1; b <= boards && main.status !== 'registration'; b++) {

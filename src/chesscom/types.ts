@@ -16,6 +16,7 @@ export type WebUrl = string
 export type Title = 'GM' | 'WGM' | 'IM' | 'WIM' | 'FM' | 'WFM' | 'NM' | 'WNM' | 'CM' | 'WCM'
 export type AccountStatus = 'closed' | 'closed:fair_play_violations' | 'basic' | 'premium' | 'mod' | 'staff'
 export type Rules = 'chess' | 'chess960' | 'bughouse' | 'kingofthehill' | 'threecheck' | 'crazyhouse'
+/** Daily games aren't supported: they are skipped when downloading. */
 export type TimeClass = 'daily' | 'rapid' | 'blitz' | 'bullet'
 export type Colour = 'white' | 'black'
 export type GameResult =
@@ -75,13 +76,7 @@ export interface GameTypeStats {
     win: number
     loss: number
     draw: number
-    /** Daily game types only. */
-    time_per_move?: number
-    /** Daily game types only. */
-    timeout_percent?: number
   }
-  /** Daily game types only. */
-  tournament?: { count: number; withdraw: number; points: number; highest_finish: number }
 }
 
 export interface RatingRange {
@@ -199,36 +194,6 @@ export interface Accuracies {
   black: number
 }
 
-/** Daily game in progress. `white` and `black` are profile URLs here, not objects. */
-export interface CurrentGame {
-  white: ApiUrl
-  black: ApiUrl
-  url: WebUrl
-  fen: string
-  pgn: string
-  turn: Colour
-  /** 0 when the player to move is on vacation. */
-  move_by: Timestamp
-  draw_offer?: Colour
-  last_activity: Timestamp
-  start_time: Timestamp
-  time_control: string
-  time_class: TimeClass
-  rules: Rules
-  /** Not in the official docs. */
-  rated?: boolean
-  tournament?: ApiUrl
-  match?: ApiUrl
-}
-
-export interface ToMoveGame {
-  url: WebUrl
-  /** 0 when it is not this player's turn. */
-  move_by: Timestamp
-  draw_offer?: boolean
-  last_activity: Timestamp
-}
-
 export interface FinishedGame {
   white: GamePlayer
   black: GamePlayer
@@ -236,8 +201,6 @@ export interface FinishedGame {
   url: WebUrl
   fen: string
   pgn: string
-  /** Daily games only. */
-  start_time?: Timestamp
   end_time: Timestamp
   time_control: string
   time_class: TimeClass
@@ -274,7 +237,6 @@ export interface ClubProfile {
   location?: string
   icon?: string
   country: ApiUrl
-  average_daily_rating: number
   members_count: number
   created: Timestamp
   last_activity: Timestamp
@@ -337,7 +299,6 @@ export interface Tournament {
     initial_group_size: number
     user_advance_count: number
     use_tiebreak: boolean
-    allow_vacation: boolean
     winner_places: number
     registered_user_count: number
     games_per_opponent: number
@@ -359,29 +320,14 @@ export interface TournamentRound {
 
 export interface TournamentRoundGroup {
   fair_play_removals: string[]
-  /** The official docs only describe games in progress. Finished games have a different shape. */
-  games: ((Omit<CurrentGame, 'match'> & { eco?: WebUrl }) | FinishedGame)[]
+  /** Finished games, and games still being played, which have no results or end yet. */
+  games: Partial<FinishedGame>[]
   /** `tie_break` was missing from every player in a group still in progress. */
   players: { username: string; points: number; tie_break?: number; is_advancing: boolean }[]
 }
 // #endregion tournaments
 
 // #region matches
-export interface DailyMatchSettings {
-  time_class: string
-  time_control: string
-  /** Usually an empty string. Missing once a match has finished. */
-  initial_setup?: string
-  rules: Rules
-  min_team_players: number
-  /** Documented, but usually missing. */
-  max_team_players?: number
-  min_required_games: number
-  min_rating?: number
-  max_rating?: number
-  autostart: boolean
-}
-
 export interface RegistrationPlayer {
   username: string
   /** Documented, but missing during registration. */
@@ -390,7 +336,6 @@ export interface RegistrationPlayer {
   rating?: number
   /** Not a whole number. */
   rd?: number
-  timeout_percent: number
   status: string
 }
 
@@ -399,8 +344,6 @@ export interface MatchPlayer {
   board: ApiUrl
   stats: ApiUrl
   status?: string
-  /** Not in the official docs for this phase. */
-  timeout_percent?: number
   played_as_white?: GameResult
   played_as_black?: GameResult
 }
@@ -424,30 +367,6 @@ interface MatchBase {
   start_time: Timestamp
   boards: number
 }
-
-export interface DailyMatchRegistration extends MatchBase {
-  status: 'registration'
-  /** Not in the official docs. */
-  '@id'?: ApiUrl
-  /** Documented, but usually missing. */
-  description?: string
-  settings: DailyMatchSettings
-  teams: { team1: MatchTeam<RegistrationPlayer>; team2: MatchTeam<RegistrationPlayer> }
-}
-
-export interface DailyMatchStarted extends MatchBase {
-  status: 'in_progress' | 'finished'
-  /** Not in the official docs. */
-  '@id'?: ApiUrl
-  /** Not in the official docs. */
-  end_time?: Timestamp
-  /** Documented, but usually missing. */
-  description?: string
-  settings: DailyMatchSettings
-  teams: { team1: MatchTeam<MatchPlayer>; team2: MatchTeam<MatchPlayer> }
-}
-
-export type DailyMatch = DailyMatchRegistration | DailyMatchStarted
 
 export interface LiveMatch extends MatchBase {
   '@id': ApiUrl
@@ -565,8 +484,6 @@ export interface LeaderboardEntry {
 }
 
 export type LeaderboardName =
-  | 'daily'
-  | 'daily960'
   | 'live_rapid'
   | 'live_blitz'
   | 'live_bullet'

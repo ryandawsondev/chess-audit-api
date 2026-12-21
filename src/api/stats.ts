@@ -126,7 +126,7 @@ function clockStats(ctx: AppContext, { args }: Args): Api.ClockStats {
   const games = new Set<string>()
   for (const m of rows) {
     const tc = parseTimeControl(String(m.time_control))
-    if (!tc || tc.daily || tc.baseSeconds === 0) continue
+    if (!tc || tc.baseSeconds === 0) continue
     games.add(String(m.game_id))
     const mine = (String(m.white_username).toLowerCase() === args.username) === (m.color === 'white')
     const b = mine ? sides.player : sides.opponent

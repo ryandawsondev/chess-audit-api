@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "chess-audit-api",
-    "version": "0.4.0",
+    "version": "0.5.0",
     "description": "Chess.com and Lichess games, engine analysis and Lichess data. Evaluations are given as the engines produced them, with no judgement of the moves.",
     "license": {
       "name": "Data: see /sources in the docs"
@@ -764,7 +764,6 @@
             "schema": {
               "type": "string",
               "enum": [
-                "daily",
                 "classical",
                 "rapid",
                 "blitz",
@@ -776,10 +775,10 @@
             "name": "time_control",
             "in": "query",
             "required": false,
-            "description": "Only this time control: base seconds and increment such as 180+2 or 600, or 1/86400 for daily games (seconds a move)",
+            "description": "Only this time control: base seconds and increment such as 180+2 or 600",
             "schema": {
               "type": "string",
-              "pattern": "^(?:\\d{1,6}(\\+\\d{1,4})?|1/\\d{1,7})$"
+              "pattern": "^(?:\\d{1,6}(\\+\\d{1,4})?)$"
             }
           },
           {
@@ -965,7 +964,6 @@
             "schema": {
               "type": "string",
               "enum": [
-                "daily",
                 "classical",
                 "rapid",
                 "blitz",
@@ -977,10 +975,10 @@
             "name": "time_control",
             "in": "query",
             "required": false,
-            "description": "Only this time control: base seconds and increment such as 180+2 or 600, or 1/86400 for daily games (seconds a move)",
+            "description": "Only this time control: base seconds and increment such as 180+2 or 600",
             "schema": {
               "type": "string",
-              "pattern": "^(?:\\d{1,6}(\\+\\d{1,4})?|1/\\d{1,7})$"
+              "pattern": "^(?:\\d{1,6}(\\+\\d{1,4})?)$"
             }
           },
           {
@@ -1218,7 +1216,6 @@
             "schema": {
               "type": "string",
               "enum": [
-                "daily",
                 "classical",
                 "rapid",
                 "blitz",
@@ -1230,10 +1227,10 @@
             "name": "time_control",
             "in": "query",
             "required": false,
-            "description": "Only this time control: base seconds and increment such as 180+2 or 600, or 1/86400 for daily games (seconds a move)",
+            "description": "Only this time control: base seconds and increment such as 180+2 or 600",
             "schema": {
               "type": "string",
-              "pattern": "^(?:\\d{1,6}(\\+\\d{1,4})?|1/\\d{1,7})$"
+              "pattern": "^(?:\\d{1,6}(\\+\\d{1,4})?)$"
             }
           },
           {
@@ -1321,66 +1318,6 @@
         }
       }
     },
-    "/player/{site}/{username}/games/current": {
-      "get": {
-        "operationId": "games_current",
-        "summary": "Games in progress",
-        "description": "A Chess.com player’s daily games still being played.",
-        "tags": [
-          "Games"
-        ],
-        "parameters": [
-          {
-            "name": "site",
-            "in": "path",
-            "required": true,
-            "description": "Where the player plays: chesscom or lichess",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "chesscom",
-                "lichess"
-              ]
-            }
-          },
-          {
-            "name": "username",
-            "in": "path",
-            "required": true,
-            "description": "Username on that site",
-            "schema": {
-              "type": "string",
-              "pattern": "^(?:[\\w-]{1,50})$"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CurrentGames"
-                }
-              }
-            }
-          },
-          "304": {
-            "description": "Not modified since the ETag sent in If-None-Match."
-          },
-          "default": {
-            "description": "An error.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/player/{site}/{username}/tree": {
       "get": {
         "operationId": "games_tree",
@@ -1421,7 +1358,6 @@
             "schema": {
               "type": "string",
               "enum": [
-                "daily",
                 "classical",
                 "rapid",
                 "blitz",
@@ -1433,10 +1369,10 @@
             "name": "time_control",
             "in": "query",
             "required": false,
-            "description": "Only this time control: base seconds and increment such as 180+2 or 600, or 1/86400 for daily games (seconds a move)",
+            "description": "Only this time control: base seconds and increment such as 180+2 or 600",
             "schema": {
               "type": "string",
-              "pattern": "^(?:\\d{1,6}(\\+\\d{1,4})?|1/\\d{1,7})$"
+              "pattern": "^(?:\\d{1,6}(\\+\\d{1,4})?)$"
             }
           },
           {
@@ -1623,7 +1559,6 @@
             "schema": {
               "type": "string",
               "enum": [
-                "daily",
                 "classical",
                 "rapid",
                 "blitz",
@@ -1635,10 +1570,10 @@
             "name": "time_control",
             "in": "query",
             "required": false,
-            "description": "Only this time control: base seconds and increment such as 180+2 or 600, or 1/86400 for daily games (seconds a move)",
+            "description": "Only this time control: base seconds and increment such as 180+2 or 600",
             "schema": {
               "type": "string",
-              "pattern": "^(?:\\d{1,6}(\\+\\d{1,4})?|1/\\d{1,7})$"
+              "pattern": "^(?:\\d{1,6}(\\+\\d{1,4})?)$"
             }
           },
           {
@@ -1779,7 +1714,6 @@
             "schema": {
               "type": "string",
               "enum": [
-                "daily",
                 "classical",
                 "rapid",
                 "blitz",
@@ -1791,10 +1725,10 @@
             "name": "time_control",
             "in": "query",
             "required": false,
-            "description": "Only this time control: base seconds and increment such as 180+2 or 600, or 1/86400 for daily games (seconds a move)",
+            "description": "Only this time control: base seconds and increment such as 180+2 or 600",
             "schema": {
               "type": "string",
-              "pattern": "^(?:\\d{1,6}(\\+\\d{1,4})?|1/\\d{1,7})$"
+              "pattern": "^(?:\\d{1,6}(\\+\\d{1,4})?)$"
             }
           },
           {
@@ -1969,7 +1903,6 @@
             "schema": {
               "type": "string",
               "enum": [
-                "daily",
                 "classical",
                 "rapid",
                 "blitz",
@@ -1981,10 +1914,10 @@
             "name": "time_control",
             "in": "query",
             "required": false,
-            "description": "Only this time control: base seconds and increment such as 180+2 or 600, or 1/86400 for daily games (seconds a move)",
+            "description": "Only this time control: base seconds and increment such as 180+2 or 600",
             "schema": {
               "type": "string",
-              "pattern": "^(?:\\d{1,6}(\\+\\d{1,4})?|1/\\d{1,7})$"
+              "pattern": "^(?:\\d{1,6}(\\+\\d{1,4})?)$"
             }
           },
           {
@@ -2204,12 +2137,11 @@
             "name": "type",
             "in": "path",
             "required": true,
-            "description": "tournament, match (a daily team match) or live-match",
+            "description": "tournament or live-match (a live team match)",
             "schema": {
               "type": "string",
               "enum": [
                 "tournament",
-                "match",
                 "live-match"
               ]
             }
@@ -2291,7 +2223,6 @@
               "type": "string",
               "enum": [
                 "tournament",
-                "match",
                 "live-match"
               ]
             }
@@ -2337,12 +2268,11 @@
             "name": "type",
             "in": "path",
             "required": true,
-            "description": "tournament, match (a daily team match) or live-match",
+            "description": "tournament or live-match (a live team match)",
             "schema": {
               "type": "string",
               "enum": [
                 "tournament",
-                "match",
                 "live-match"
               ]
             }
@@ -2396,12 +2326,11 @@
             "name": "type",
             "in": "path",
             "required": true,
-            "description": "tournament, match (a daily team match) or live-match",
+            "description": "tournament or live-match (a live team match)",
             "schema": {
               "type": "string",
               "enum": [
                 "tournament",
-                "match",
                 "live-match"
               ]
             }
@@ -2454,12 +2383,11 @@
             "name": "type",
             "in": "path",
             "required": true,
-            "description": "tournament, match (a daily team match) or live-match",
+            "description": "tournament or live-match (a live team match)",
             "schema": {
               "type": "string",
               "enum": [
                 "tournament",
-                "match",
                 "live-match"
               ]
             }
@@ -2587,7 +2515,6 @@
             "schema": {
               "type": "string",
               "enum": [
-                "daily",
                 "classical",
                 "rapid",
                 "blitz",
@@ -2800,12 +2727,11 @@
             "name": "type",
             "in": "path",
             "required": true,
-            "description": "tournament, match (a daily team match) or live-match",
+            "description": "tournament or live-match (a live team match)",
             "schema": {
               "type": "string",
               "enum": [
                 "tournament",
-                "match",
                 "live-match"
               ]
             }
@@ -2923,7 +2849,6 @@
             "schema": {
               "type": "string",
               "enum": [
-                "daily",
                 "classical",
                 "rapid",
                 "blitz",
@@ -2935,10 +2860,10 @@
             "name": "time_control",
             "in": "query",
             "required": false,
-            "description": "Only this time control: base seconds and increment such as 180+2 or 600, or 1/86400 for daily games (seconds a move)",
+            "description": "Only this time control: base seconds and increment such as 180+2 or 600",
             "schema": {
               "type": "string",
-              "pattern": "^(?:\\d{1,6}(\\+\\d{1,4})?|1/\\d{1,7})$"
+              "pattern": "^(?:\\d{1,6}(\\+\\d{1,4})?)$"
             }
           },
           {
@@ -3092,7 +3017,6 @@
             "schema": {
               "type": "string",
               "enum": [
-                "daily",
                 "classical",
                 "rapid",
                 "blitz",
@@ -3104,10 +3028,10 @@
             "name": "time_control",
             "in": "query",
             "required": false,
-            "description": "Only this time control: base seconds and increment such as 180+2 or 600, or 1/86400 for daily games (seconds a move)",
+            "description": "Only this time control: base seconds and increment such as 180+2 or 600",
             "schema": {
               "type": "string",
-              "pattern": "^(?:\\d{1,6}(\\+\\d{1,4})?|1/\\d{1,7})$"
+              "pattern": "^(?:\\d{1,6}(\\+\\d{1,4})?)$"
             }
           },
           {
@@ -3794,7 +3718,7 @@
             "description": "Only these boards, comma separated",
             "schema": {
               "type": "string",
-              "pattern": "^(daily|daily960|live_rapid|live_blitz|live_bullet|live_bughouse|live_blitz960|live_threecheck|live_crazyhouse|live_kingofthehill|lessons|tactics|rush|battle)(,(daily|daily960|live_rapid|live_blitz|live_bullet|live_bughouse|live_blitz960|live_threecheck|live_crazyhouse|live_kingofthehill|lessons|tactics|rush|battle))*$"
+              "pattern": "^(live_rapid|live_blitz|live_bullet|live_bughouse|live_blitz960|live_threecheck|live_crazyhouse|live_kingofthehill|lessons|tactics|rush|battle)(,(live_rapid|live_blitz|live_bullet|live_bughouse|live_blitz960|live_threecheck|live_crazyhouse|live_kingofthehill|lessons|tactics|rush|battle))*$"
             }
           }
         ],
@@ -3985,7 +3909,7 @@
             "description": "Lichess speeds, comma separated. Default: the game’s",
             "schema": {
               "type": "string",
-              "pattern": "^(ultraBullet|bullet|blitz|rapid|classical|correspondence)(,(ultraBullet|bullet|blitz|rapid|classical|correspondence))*$"
+              "pattern": "^(ultraBullet|bullet|blitz|rapid|classical)(,(ultraBullet|bullet|blitz|rapid|classical))*$"
             }
           },
           {
@@ -4078,7 +4002,6 @@
             "schema": {
               "type": "string",
               "enum": [
-                "daily",
                 "classical",
                 "rapid",
                 "blitz",
@@ -4090,10 +4013,10 @@
             "name": "time_control",
             "in": "query",
             "required": false,
-            "description": "Only this time control: base seconds and increment such as 180+2 or 600, or 1/86400 for daily games (seconds a move)",
+            "description": "Only this time control: base seconds and increment such as 180+2 or 600",
             "schema": {
               "type": "string",
-              "pattern": "^(?:\\d{1,6}(\\+\\d{1,4})?|1/\\d{1,7})$"
+              "pattern": "^(?:\\d{1,6}(\\+\\d{1,4})?)$"
             }
           },
           {
@@ -4407,7 +4330,7 @@
             "description": "Lichess only. Game speeds, comma separated",
             "schema": {
               "type": "string",
-              "pattern": "^(ultraBullet|bullet|blitz|rapid|classical|correspondence)(,(ultraBullet|bullet|blitz|rapid|classical|correspondence))*$"
+              "pattern": "^(ultraBullet|bullet|blitz|rapid|classical)(,(ultraBullet|bullet|blitz|rapid|classical))*$"
             }
           },
           {
@@ -5148,13 +5071,12 @@
       },
       "TimeClass": {
         "enum": [
-          "daily",
           "classical",
           "rapid",
           "blitz",
           "bullet"
         ],
-        "description": "Lichess's ultraBullet counts as bullet, and its correspondence as daily."
+        "description": "Lichess's ultraBullet counts as bullet. Daily and correspondence games aren't supported."
       },
       "ApiError": {
         "type": "object",
@@ -5366,9 +5288,6 @@
                 "type": "string",
                 "description": "Two-letter code."
               },
-              "average_daily_rating": {
-                "type": "number"
-              },
               "created": {
                 "type": "number"
               },
@@ -5496,16 +5415,12 @@
             },
             "description": "Chess.com's own figures, where it had already worked them out."
           },
-          "start_time": {
-            "type": "number",
-            "description": "Daily and correspondence games only."
-          },
           "end_time": {
             "type": "number"
           },
           "time_control": {
             "type": "string",
-            "description": "As the site writes it: `180+2` or `600` for live games, `1/86400` for daily ones."
+            "description": "As the site writes it, such as `180+2` or `600`."
           },
           "clock": {
             "type": "object",
@@ -5521,11 +5436,7 @@
               "initial",
               "increment"
             ],
-            "description": "Live games: the time control read, in seconds."
-          },
-          "seconds_per_move": {
-            "type": "number",
-            "description": "Daily and correspondence games: seconds allowed a move."
+            "description": "The time control read, in seconds. Missing for games without a clock."
           },
           "time_class": {
             "type": "string"
@@ -6187,10 +6098,9 @@
       "EventType": {
         "enum": [
           "tournament",
-          "match",
           "live-match"
         ],
-        "description": "`match` is a daily team match, `live-match` a live one."
+        "description": "A live or arena tournament, or a live team match. Daily ones aren't supported."
       },
       "EventSummary": {
         "type": "object",
@@ -6479,111 +6389,6 @@
           "games_deleted"
         ]
       },
-      "CurrentGame": {
-        "type": "object",
-        "properties": {
-          "url": {
-            "type": "string",
-            "description": "Game page on Chess.com."
-          },
-          "white": {
-            "type": "string"
-          },
-          "black": {
-            "type": "string"
-          },
-          "colour": {
-            "$ref": "#/components/schemas/Colour",
-            "description": "The colour the asked-for player has."
-          },
-          "to_move": {
-            "type": "boolean",
-            "description": "It is the asked-for player's turn."
-          },
-          "fen": {
-            "type": "string"
-          },
-          "moves": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Moves so far, in SAN."
-          },
-          "move_by": {
-            "type": "number",
-            "description": "When the side to move must move by. Missing while they are on vacation."
-          },
-          "draw_offer": {
-            "$ref": "#/components/schemas/Colour",
-            "description": "Who offered a draw, if one is on offer."
-          },
-          "start_time": {
-            "type": "number"
-          },
-          "last_activity": {
-            "type": "number"
-          },
-          "time_control": {
-            "type": "string"
-          },
-          "time_class": {
-            "type": "string"
-          },
-          "rules": {
-            "type": "string"
-          },
-          "rated": {
-            "type": "boolean"
-          },
-          "tournament": {
-            "type": "string",
-            "description": "The event in this API. Download it with its `sync`."
-          },
-          "match": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "url",
-          "white",
-          "black",
-          "colour",
-          "to_move",
-          "fen",
-          "moves",
-          "start_time",
-          "last_activity",
-          "time_control",
-          "time_class",
-          "rules"
-        ],
-        "description": "A daily game still being played."
-      },
-      "CurrentGames": {
-        "type": "object",
-        "properties": {
-          "username": {
-            "type": "string"
-          },
-          "games": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/CurrentGame"
-            },
-            "description": "Most recently active first."
-          },
-          "fetched_at": {
-            "type": "number",
-            "description": "When Chess.com was asked. Answers are kept for a minute."
-          }
-        },
-        "required": [
-          "username",
-          "games",
-          "fetched_at"
-        ]
-      },
       "PlayerEvents": {
         "type": "object",
         "properties": {
@@ -6690,7 +6495,8 @@
                 "status",
                 "downloaded"
               ]
-            }
+            },
+            "description": "Daily tournaments are left out, except ones in progress: Chess.com doesn't say what kind those are."
           },
           "matches": {
             "type": "array",
@@ -6747,7 +6553,8 @@
                 "state",
                 "downloaded"
               ]
-            }
+            },
+            "description": "Live team matches only."
           },
           "fetched_at": {
             "type": "number",
@@ -6761,7 +6568,7 @@
           "matches",
           "fetched_at"
         ],
-        "description": "Where a player plays together with others: clubs, tournaments and team matches."
+        "description": "Where a player plays together with others: clubs, and live tournaments and team matches."
       },
       "ChesscomPlayerRef": {
         "type": "object",
@@ -6854,7 +6661,7 @@
                 "$ref": "#/components/schemas/LeaderboardEntry"
               }
             },
-            "description": "Keyed by board, such as live_blitz or daily. Boards Chess.com didn't send are left out."
+            "description": "Keyed by board, such as live_blitz. Boards Chess.com didn't send are left out."
           },
           "fetched_at": {
             "type": "number"

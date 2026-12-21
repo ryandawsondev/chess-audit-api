@@ -2,7 +2,7 @@
 
 Time spent on moves, by phase and by time left, for a player and their opponents.
 
-Every move of the player’s live games that has a clock time, for the player and, apart, for their opponents in the same games. Time spent is worked out from consecutive clock readings, as in the [game](./game). Daily games have no clock and are left out.
+Every move of the player’s live games that has a clock time, for the player and, apart, for their opponents in the same games. Time spent is worked out from consecutive clock readings, as in the [game](./game).
 
 <Endpoint id="games/clock" />
 

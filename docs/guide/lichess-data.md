@@ -49,7 +49,7 @@ Games are stored the same way as Chess.com's, and their results get Chess.com's 
 | Stalemate | `stalemate` for both | |
 | Out of time against a lone king | `timevsinsufficient` for both | |
 
-Aborted games are left out. Lichess's ultraBullet counts as `bullet` and correspondence as `daily`. Ratings are after the game, as on Chess.com. Games against Lichess's AI name it as `Lichess AI level N`.
+Aborted and correspondence games are left out. Lichess's ultraBullet counts as `bullet`. Ratings are after the game, as on Chess.com. Games against Lichess's AI name it as `Lichess AI level N`.
 
 ## Opening explorer
 

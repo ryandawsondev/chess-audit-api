@@ -11,5 +11,5 @@ Removes the event, the games no downloaded player or other event has, and the ev
 What was removed.
 
 ```json
-{ "type": "match", "id": "12803", "games_deleted": 24 }
+{ "type": "live-match", "id": "5833", "games_deleted": 24 }
 ```

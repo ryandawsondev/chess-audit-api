@@ -1,12 +1,13 @@
 /**
- * Chess.com data read as it is asked for, not stored: daily games in progress, the events a player
- * is in, titled players, leaderboards, streamers and puzzles. Answers are kept briefly, so asking
+ * Chess.com data read as it is asked for, not stored: the clubs and live events a player is in,
+ * titled players, leaderboards, streamers and puzzles. Answers are kept briefly, so asking
  * again soon doesn't ask Chess.com again.
  */
 import { Chess } from 'chess.js'
 import type * as Api from '../../docs/public/chess-audit-api-types.ts'
 import { PubApiError } from '../chesscom/client.ts'
 import { parsePgn } from '../chesscom/pgn.ts'
+import { LEADERBOARDS } from './endpoints.ts'
 import type * as Pub from '../chesscom/types.ts'
 import { HttpError, type AppContext, type Handler } from './common.ts'
 import type { EndpointId } from './endpoints.ts'
@@ -56,34 +57,15 @@ function playerRefs(ctx: AppContext, base: string, usernames: string[]): (u: str
 
 /** This API's address for a Chess.com tournament or match address. */
 export function eventOf(base: string, apiUrl: string): { type: Api.EventType; id: string; '@id': string } | null {
-  const m = /\/(tournament|match\/live|match)\/([^/?#]+)/.exec(apiUrl)
+  const m = /\/(tournament|match\/live)\/([^/?#]+)/.exec(apiUrl)
   if (!m) return null
-  const type: Api.EventType = m[1] === 'tournament' ? 'tournament' : m[1] === 'match' ? 'match' : 'live-match'
+  const type: Api.EventType = m[1] === 'tournament' ? 'tournament' : 'live-match'
   const id = decodeURIComponent(m[2])
   return { type, id, '@id': `${base}/event/${type}/${encodeURIComponent(id)}` }
 }
 
 const downloadedEvents = (ctx: AppContext) =>
   new Set(ctx.db.prepare('SELECT type, id FROM events WHERE synced_at IS NOT NULL').all().map((r) => `${r.type}/${r.id}`))
-
-async function currentGames(ctx: AppContext, { base, args }: Parameters<Handler>[1]): Promise<Api.CurrentGames> {
-  chesscomOnly(args)
-  const { data, fetchedAt } = await ask<Pub.GameList<Pub.CurrentGame>>(ctx, `/player/${encodeURIComponent(args.username)}/games`, MINUTE,
-    `Chess.com has no player called "${args.username}".`)
-  const games = data.games.map((g): Api.CurrentGame => {
-    const white = lastPart(g.white)
-    const black = lastPart(g.black)
-    const colour: Api.Colour = white.toLowerCase() === args.username ? 'white' : 'black'
-    return {
-      url: g.url, white, black, colour, to_move: g.turn === colour, fen: g.fen,
-      moves: parsePgn(g.pgn ?? '').moves.map((m) => m.san),
-      move_by: g.move_by || undefined, draw_offer: some(g.draw_offer),
-      start_time: g.start_time, last_activity: g.last_activity, time_control: g.time_control, time_class: g.time_class, rules: g.rules,
-      rated: some(g.rated), tournament: g.tournament ? eventOf(base, g.tournament)?.['@id'] : undefined, match: g.match ? eventOf(base, g.match)?.['@id'] : undefined
-    }
-  }).sort((a, b) => b.last_activity - a.last_activity)
-  return { username: args.username, games, fetched_at: secondsOf(fetchedAt) }
-}
 
 async function playerEvents(ctx: AppContext, { base, args }: Parameters<Handler>[1]): Promise<Api.PlayerEvents> {
   chesscomOnly(args)
@@ -109,12 +91,15 @@ async function playerEvents(ctx: AppContext, { base, args }: Parameters<Handler>
     const e = eventOf(base, m['@id'])
     const board = m.board ? Number(lastPart(m.board)) : NaN
     return {
-      '@id': e?.['@id'] ?? m['@id'], type: e?.type ?? 'match', id: e?.id ?? lastPart(m['@id']), name: m.name, url: m.url, state,
+      '@id': e!['@id'], type: 'live-match' as const, id: e!.id, name: m.name, url: m.url, state,
       club: m.club ? lastPart(m.club) : undefined, board: Number.isFinite(board) ? board : undefined,
       played_as_white: some(m.results?.played_as_white), played_as_black: some(m.results?.played_as_black),
-      downloaded: e !== null && events.has(`${e.type}/${e.id}`)
+      downloaded: events.has(`${e!.type}/${e!.id}`)
     }
   }
+  // Daily tournaments and daily team matches aren't supported. A tournament in progress doesn't say which it is.
+  const live = (t: { time_class?: string }) => t.time_class !== 'daily'
+  const liveMatch = (m: Pub.PlayerMatch) => eventOf(base, m['@id']) !== null
   return {
     username: args.username,
     clubs: clubs.data.clubs.map((c) => {
@@ -123,13 +108,13 @@ async function playerEvents(ctx: AppContext, { base, args }: Parameters<Handler>
     }),
     tournaments: [
       ...tournaments.data.in_progress.map(tournament('in_progress')),
-      ...tournaments.data.registered.map(tournament('registered')),
-      ...tournaments.data.finished.map(tournament('finished'))
+      ...tournaments.data.registered.filter(live).map(tournament('registered')),
+      ...tournaments.data.finished.filter(live).map(tournament('finished'))
     ],
     matches: [
-      ...matches.data.in_progress.map(match('in_progress')),
-      ...matches.data.registered.map(match('registered')),
-      ...matches.data.finished.map(match('finished'))
+      ...matches.data.in_progress.filter(liveMatch).map(match('in_progress')),
+      ...matches.data.registered.filter(liveMatch).map(match('registered')),
+      ...matches.data.finished.filter(liveMatch).map(match('finished'))
     ],
     fetched_at: secondsOf(Math.min(clubs.fetchedAt, tournaments.fetchedAt, matches.fetchedAt))
   }
@@ -143,8 +128,8 @@ async function titled(ctx: AppContext, { base, args }: Parameters<Handler>[1]): 
 
 async function leaderboards(ctx: AppContext, { base, args }: Parameters<Handler>[1]): Promise<Api.Leaderboards> {
   const { data, fetchedAt } = await ask<Pub.Leaderboards>(ctx, '/leaderboards', 60 * MINUTE, 'Chess.com has no leaderboards.')
-  const wanted = args.boards?.split(',')
-  const boards = Object.entries(data).filter(([name, list]) => Array.isArray(list) && (!wanted || wanted.includes(name))) as [string, Pub.LeaderboardEntry[]][]
+  const wanted: readonly string[] = args.boards?.split(',') ?? LEADERBOARDS
+  const boards = Object.entries(data).filter(([name, list]) => Array.isArray(list) && wanted.includes(name)) as [string, Pub.LeaderboardEntry[]][]
   const ref = playerRefs(ctx, base, boards.flatMap(([, list]) => list.map((e) => e.username)))
   return {
     leaderboards: Object.fromEntries(boards.map(([name, list]) => [name, list.map((e): Api.LeaderboardEntry => ({
@@ -182,7 +167,6 @@ export function chesscomPuzzle(p: Pub.DailyPuzzle): Api.ChesscomPuzzle {
 }
 
 export const chesscomHandlers = {
-  'games/current': currentGames,
   'players/events': playerEvents,
   'chesscom/titled': titled,
   'chesscom/leaderboards': leaderboards,

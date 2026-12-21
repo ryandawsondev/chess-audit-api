@@ -23,7 +23,7 @@ test('catalogue: every endpoint has a handler, a unique address, and examples th
 
 test('games: newest first, filtered, and paged without gaps when times are equal', () => withApi(async (get, { db }) => {
   for (const [id, t] of [['a', 100], ['b', 200], ['c', 200], ['d', 200], ['e', 300]] as const) addGame(db, id, t)
-  addGame(db, 'daily', 400, { time_class: 'daily', time_control: '1/86400' })
+  addGame(db, 'rapid', 400, { time_class: 'rapid', time_control: '600' })
   db.prepare("UPDATE games SET analysed_at = 1 WHERE id = 'b'").run()
 
   const seen: string[] = []
@@ -40,7 +40,7 @@ test('games: newest first, filtered, and paged without gaps when times are equal
   assert.deepEqual(await ids('from=100&to=200'), ['a'])
 
   const { body: player } = await get('/player/chesscom/bob')
-  assert.deepEqual(player.games, { total: 6, analysed: 1, by_time_class: { blitz: 5, daily: 1 } })
+  assert.deepEqual(player.games, { total: 6, analysed: 1, by_time_class: { blitz: 5, rapid: 1 } })
   assert.equal(player.synced_at, 5)
   assert.equal('title' in player, false, 'missing fields are left out')
 }))
@@ -65,7 +65,9 @@ test('errors are JSON with a useful message', () => withApi(async (get, { db }) 
     ['/player/fics/bob', 400, /one of: chesscom, lichess/],
     ['/player/chesscom/bob/games?limit=0', 400, /1 to 200/],
     ['/player/chesscom/bob/games?limt=5', 400, /Unknown parameter "limt"/],
-    ['/player/chesscom/bob/games?time_class=fast', 400, /one of: daily/],
+    ['/player/chesscom/bob/games?time_class=fast', 400, /one of: classical/],
+    ['/player/chesscom/bob/games?time_class=daily', 400, /one of: classical/],
+    ['/player/chesscom/bob/games?time_control=1/86400', 400, /time_control/],
     ['/player/chesscom/%E0%A4%A/games', 400, /username/],
     ['/position/evaluation', 400, /"fen" is missing/],
     ['/position/evaluation?fen=hello', 400, /not valid/],

@@ -65,13 +65,13 @@ export type GroupId = (typeof groups)[number]['id']
 
 export const SITES = ['chesscom', 'lichess'] as const
 export const GROUP_TYPES = ['club', 'country'] as const
-export const EVENT_TYPES = ['tournament', 'match', 'live-match'] as const
+export const EVENT_TYPES = ['tournament', 'live-match'] as const
 export const TITLES = ['GM', 'WGM', 'IM', 'WIM', 'FM', 'WFM', 'NM', 'WNM', 'CM', 'WCM'] as const
-export const LEADERBOARDS = ['daily', 'daily960', 'live_rapid', 'live_blitz', 'live_bullet', 'live_bughouse', 'live_blitz960', 'live_threecheck',
+export const LEADERBOARDS = ['live_rapid', 'live_blitz', 'live_bullet', 'live_bughouse', 'live_blitz960', 'live_threecheck',
   'live_crazyhouse', 'live_kingofthehill', 'lessons', 'tactics', 'rush', 'battle'] as const
-export const TIME_CLASSES = ['daily', 'classical', 'rapid', 'blitz', 'bullet'] as const
+export const TIME_CLASSES = ['classical', 'rapid', 'blitz', 'bullet'] as const
 export const JOB_STATUSES = ['queued', 'running', 'cancelling', 'done', 'failed', 'cancelled'] as const
-export const EXPLORER_SPEEDS = ['ultraBullet', 'bullet', 'blitz', 'rapid', 'classical', 'correspondence'] as const
+export const EXPLORER_SPEEDS = ['ultraBullet', 'bullet', 'blitz', 'rapid', 'classical'] as const
 export const EXPLORER_RATINGS = ['0', '1000', '1200', '1400', '1600', '1800', '2000', '2200', '2500'] as const
 /** Node budgets a search can be asked for. The first is the usual one. */
 export const NODE_LEVELS = ['50000', '250000', '1000000', '5000000'] as const
@@ -83,7 +83,7 @@ const username: Param = { name: 'username', description: 'Username on that site'
 const player = [site, username]
 const gameId: Param = { name: 'id', description: 'Game ID, from the game list', example: '', pattern: '[\\w:-]{1,80}' }
 const jobId: Param = { name: 'id', description: 'Job ID, from the request that started it', example: '1', pattern: '\\d{1,15}' }
-const eventType: Param = { name: 'type', description: 'tournament, match (a daily team match) or live-match', example: 'tournament', oneOf: EVENT_TYPES }
+const eventType: Param = { name: 'type', description: 'tournament or live-match (a live team match)', example: 'tournament', oneOf: EVENT_TYPES }
 const eventId: Param = { name: 'id', description: 'Chess.com’s ID: the tournament’s name from its address, or the match number', example: '-33rd-chesscom-quick-knockouts-1401-1600', pattern: '[\\w-]{1,200}' }
 const event = [eventType, eventId]
 const groupType: Param = { name: 'type', description: 'club, or country for the players who give it on their profile', example: 'club', oneOf: GROUP_TYPES }
@@ -104,7 +104,7 @@ const opening: Param = { name: 'opening', description: 'Opening tag, from the pu
 /** Filters shared by the game list, the export and the moves from a position. */
 const gameFilters: Param[] = [
   timeClass,
-  { name: 'time_control', description: 'Only this time control: base seconds and increment such as 180+2 or 600, or 1/86400 for daily games (seconds a move)', pattern: '\\d{1,6}(\\+\\d{1,4})?|1/\\d{1,7}' },
+  { name: 'time_control', description: 'Only this time control: base seconds and increment such as 180+2 or 600', pattern: '\\d{1,6}(\\+\\d{1,4})?' },
   { name: 'rated', description: 'Only rated, or only casual, games', oneOf: ['true', 'false'] },
   { name: 'analysed', description: 'Only games that have, or have not, been analysed', oneOf: ['true', 'false'] },
   { name: 'from', description: 'Ended at or after this time, in Unix seconds', range: [0, 99999999999] },
@@ -160,7 +160,6 @@ const list = [
     { name: 'by', description: 'Whose moves: the player’s, or their opponents’', oneOf: ['player', 'opponent'], default: 'player' },
     ...gameFilters.filter((p) => p.name !== 'analysed')
   ], format: 'JSON', response: 'PlayerMoves' },
-  { id: 'games/current', group: 'games', title: 'Games in progress', summary: 'A Chess.com player’s daily games still being played', method: 'GET', path: '/player/{site}/{username}/games/current', params: player, query: [], format: 'JSON', response: 'CurrentGames', searches: true },
   { id: 'games/tree', group: 'games', title: 'Opening tree', summary: 'The moves played from a position in a player’s games, and after them', method: 'GET', path: '/player/{site}/{username}/tree', params: player, query: [
     ...gameFilters,
     { name: 'fen', description: 'Where the tree starts, in any move order. Default: the starting position' },

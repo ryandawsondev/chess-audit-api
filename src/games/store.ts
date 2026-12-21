@@ -35,7 +35,6 @@ export interface NormalizedGame {
   id: string
   url: string
   endTime: number
-  startTime: number | null
   timeControl: string
   timeClass: string
   rules: string
@@ -95,12 +94,12 @@ export function storeGame(db: Db, site: Site, username: string | null, game: Nor
   const existing = db.prepare('SELECT ply_count FROM games WHERE id = ?').get(g.id)
   db.prepare(`
     INSERT INTO games (
-      id, site, url, end_time, start_time, time_control, time_class, rules, rated,
+      id, site, url, end_time, time_control, time_class, rules, rated,
       white_username, white_rating, white_result, white_accuracy,
       black_username, black_rating, black_result, black_accuracy,
       eco, opening_url, opening_name, termination, ply_count, initial_fen, final_fen,
       tournament, match, pgn, updated_at
-    ) VALUES (${Array(28).fill('?').join(', ')})
+    ) VALUES (${Array(27).fill('?').join(', ')})
     ON CONFLICT (id) DO UPDATE SET
       white_result = excluded.white_result, black_result = excluded.black_result,
       white_rating = excluded.white_rating, black_rating = excluded.black_rating,
@@ -113,7 +112,7 @@ export function storeGame(db: Db, site: Site, username: string | null, game: Nor
         OR (excluded.black_accuracy IS NOT NULL AND excluded.black_accuracy IS NOT games.black_accuracy)
         THEN excluded.updated_at ELSE games.updated_at END
   `).run(
-    g.id, site, g.url, g.endTime, g.startTime, g.timeControl, g.timeClass, g.rules, g.rated === null ? null : Number(g.rated),
+    g.id, site, g.url, g.endTime, g.timeControl, g.timeClass, g.rules, g.rated === null ? null : Number(g.rated),
     g.white.username, g.white.rating, g.white.result, g.white.accuracy,
     g.black.username, g.black.rating, g.black.result, g.black.accuracy,
     g.eco, g.openingUrl, g.openingName, g.termination, g.plyCount, g.initialFen, g.finalFen ?? finalFen(sans, g.initialFen),

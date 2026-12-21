@@ -7,10 +7,12 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
 import { normalizeGame } from '../src/chesscom/game.ts'
-import { openDb } from '../src/db.ts'
+import { openDb, type Db } from '../src/db.ts'
+import { storeEvaluation } from '../src/engine/evaluations.ts'
+import { fenKey, STANDARD_START } from '../src/engine/replay.ts'
 import { storeGame } from '../src/games/store.ts'
 import { deliverCallbacks, MAX_CALLBACK_ATTEMPTS } from '../src/jobs/callbacks.ts'
-import { claimNext, finishJob } from '../src/jobs/queue.ts'
+import { claimNext, enqueue, finishJob } from '../src/jobs/queue.ts'
 import { chesscomGame, withApi } from './helpers.ts'
 
 test('analyses stream: one line per analysed game, in the order analysed, and carries on from analysed_after', () => withApi(async (get, { db }) => {
@@ -80,19 +82,45 @@ test('callbacks: only allowed hosts; told once when the job ends, signed, and tr
   assert.equal(MAX_CALLBACK_ATTEMPTS, 5)
 }, { callbackHosts: ['localhost', '127.0.0.1'] }))
 
-test('a database from 0.3.0 is brought up to date in place', () => {
+test('a database from 0.3.0 is brought up to date in place, without its daily games', () => {
   const dir = mkdtempSync(join(tmpdir(), 'chess-audit-api-'))
   const path = join(dir, 'old.db')
+  const line = (cp: number, move: string) => ({ multipv: 1, cp, mate: null, wdl: null, depth: 10, seldepth: 10, pv: [move] })
+  const evaluate = (db: Db, fen: string) => storeEvaluation(db, fenKey(fen), 'sf', { bestmove: 'e2e4', lines: [line(20, 'e2e4')], nodes: 50_000, depth: 10, timeMs: 1 })
+  const AFTER_E4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1'
+  const AFTER_D4 = 'rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1'
   try {
+    // What 0.3.0 might have stored: a blitz game and a daily one, both from the start, each going its own way.
     const old = openDb(path)
-    old.exec('ALTER TABLE games DROP COLUMN updated_at; PRAGMA user_version = 2')
+    storeGame(old, 'chesscom', 'bob', normalizeGame(chesscomGame('a', 'alice', 'bob', 100, { uuid: 'a' })))
+    storeGame(old, 'chesscom', 'bob', normalizeGame(chesscomGame('d', 'alice', 'bob', 2_000_000_000, { uuid: 'd', time_class: 'daily', time_control: '1/86400', pgn: '1. d4 d5 1/2-1/2' })))
+    for (const fen of [STANDARD_START, AFTER_E4, AFTER_D4]) evaluate(old, fen)
+    old.prepare("INSERT INTO players VALUES ('chesscom', 'bob', 1, '{}', ?, 1)").run(JSON.stringify({ chess_blitz: { last: { rating: 1500 } }, chess_daily: { last: { rating: 1700 } } }))
+    old.prepare("INSERT INTO players VALUES ('lichess', 'bob', NULL, '{}', ?, 1)").run(JSON.stringify({ perfs: { blitz: { rating: 1500 }, correspondence: { rating: 1700 } }, count: {} }))
+    old.prepare("INSERT INTO archives VALUES ('bob', 2033, 5, NULL, 1, 1)").run()
+    old.prepare("INSERT INTO events VALUES ('match', '12', 'Daily match', '', 'finished', '{}', 1)").run()
+    old.prepare("INSERT INTO event_games (type, event_id, game_id) VALUES ('match', '12', 'd')").run()
+    enqueue(old, 'analysis', { site: 'chesscom', username: 'bob', time_class: 'daily' })
+    enqueue(old, 'analysis', { site: 'chesscom', username: 'bob', time_class: 'blitz' })
+    old.exec('ALTER TABLE games DROP COLUMN updated_at; ALTER TABLE games ADD COLUMN start_time INTEGER; PRAGMA user_version = 2')
     old.close()
+
     const db = openDb(path)
-    storeGame(db, 'chesscom', 'bob', normalizeGame(chesscomGame('a', 'alice', 'bob', 100, { uuid: 'a' })))
-    assert.ok(Number(db.prepare('SELECT updated_at FROM games').get()!.updated_at) > 0)
+    const all = (sql: string) => db.prepare(sql).all().map((r) => Object.values(r)[0])
+    assert.deepEqual(all('SELECT id FROM games'), ['a'])
+    assert.deepEqual(all("SELECT COUNT(*) FROM game_positions WHERE game_id = 'd'"), [0])
+    assert.deepEqual(all('SELECT fen_key FROM evals ORDER BY fen_key').sort(), [fenKey(STANDARD_START), fenKey(AFTER_E4)].sort(), 'what only the daily game reached is gone')
+    assert.deepEqual(all("SELECT stats_json FROM players ORDER BY site").map((s) => JSON.parse(String(s))),
+      [{ chess_blitz: { last: { rating: 1500 } } }, { perfs: { blitz: { rating: 1500 } }, count: {} }])
+    assert.deepEqual(all('SELECT game_count FROM archives'), [0], 'the month only had the daily game')
+    assert.deepEqual(all('SELECT COUNT(*) FROM events'), [0])
+    assert.deepEqual(all("SELECT json_extract(params_json, '$.time_class') FROM jobs"), ['blitz'])
+    assert.ok(!db.prepare('PRAGMA table_info(games)').all().some((c) => c.name === 'start_time'))
+    storeGame(db, 'chesscom', 'bob', normalizeGame(chesscomGame('b', 'alice', 'bob', 200, { uuid: 'b' })))
+    assert.ok(Number(db.prepare("SELECT updated_at FROM games WHERE id = 'b'").get()!.updated_at) > 0)
     db.close()
     const raw = new DatabaseSync(path)
-    assert.equal(Number(raw.prepare('PRAGMA user_version').get()!.user_version), 3)
+    assert.equal(Number(raw.prepare('PRAGMA user_version').get()!.user_version), 4)
     raw.exec('PRAGMA user_version = 99')
     raw.close()
     assert.throws(() => openDb(path), /newer version/)

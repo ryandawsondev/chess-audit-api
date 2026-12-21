@@ -26,17 +26,17 @@ const context = (db: Db, extra: Partial<JobContext> = {}): JobContext => ({
   enginePath: null, engines: 1, stopping: () => false, tablebase: false, ...extra
 })
 
-test('download: months are stored, settled ones skipped next time, and failures recorded', async () => {
+test('download: months are stored, settled ones skipped next time, daily games and ratings left out, and failures recorded', async () => {
   const asked: string[] = []
   const server = createServer((req, res) => {
     asked.push(req.url!)
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
     const reply: Record<string, unknown> = {
       '/player/bob': { username: 'bob', player_id: 7 },
-      '/player/bob/stats': {},
+      '/player/bob/stats': { chess_blitz: { last: { date: 1, rating: 1500 } }, chess_daily: { last: { date: 1, rating: 1700 } }, chess960_daily: {} },
       '/player/bob/games/archives': { archives: [1, 2].map((m) => `${base}/player/bob/games/2024/0${m}`) },
       '/player/bob/games/2024/01': { games: [game('a', 1)] },
-      '/player/bob/games/2024/02': { games: [game('b', 2)] }
+      '/player/bob/games/2024/02': { games: [game('b', 2), { ...game('c', 2), url: 'https://www.chess.com/game/daily/c', time_class: 'daily', time_control: '1/86400' }] }
     }
     const body = reply[req.url!]
     res.writeHead(body ? 200 : 404).end(JSON.stringify(body ?? { message: 'not found' }))
@@ -51,6 +51,8 @@ test('download: months are stored, settled ones skipped next time, and failures 
       return getJob(db, job.id)!
     }
     assert.deepEqual((await run('bob')).result, { months_fetched: 2, months_unchanged: 0, games_stored: 2 })
+    assert.deepEqual(db.prepare('SELECT id FROM games ORDER BY id').all().map((r) => r.id), ['a', 'b'])
+    assert.deepEqual(Object.keys(JSON.parse(String(db.prepare('SELECT stats_json FROM players').get()!.stats_json))), ['chess_blitz'])
     asked.length = 0
     assert.equal((await run('bob')).result!.months_fetched, 0)
     assert.equal(asked.length, 3)

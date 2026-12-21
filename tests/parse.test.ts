@@ -39,8 +39,9 @@ test('ignores variations and NAGs', () => {
 })
 
 test('time controls', () => {
-  assert.deepEqual(parseTimeControl('600'), { baseSeconds: 600, incrementSeconds: 0, daily: false })
-  assert.deepEqual(parseTimeControl('1/259200'), { baseSeconds: 259200, incrementSeconds: 0, daily: true })
+  assert.deepEqual(parseTimeControl('600'), { baseSeconds: 600, incrementSeconds: 0 })
+  assert.deepEqual(parseTimeControl('180+2'), { baseSeconds: 180, incrementSeconds: 2 })
+  assert.equal(parseTimeControl('1/259200'), null, 'daily games are not supported')
   assert.equal(parseTimeControl('weird'), null)
 })
 

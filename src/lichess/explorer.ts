@@ -10,13 +10,13 @@ import { LichessError, lichessGetJson, lichessToken, type LichessGetOptions } fr
 const BASE = 'https://explorer.lichess.ovh'
 const KEEP_MS = { masters: 30 * 86_400_000, lichess: 7 * 86_400_000 }
 
-export const EXPLORER_SPEEDS = ['ultraBullet', 'bullet', 'blitz', 'rapid', 'classical', 'correspondence'] as const
+export const EXPLORER_SPEEDS = ['ultraBullet', 'bullet', 'blitz', 'rapid', 'classical'] as const
 export const EXPLORER_RATINGS = ['0', '1000', '1200', '1400', '1600', '1800', '2000', '2200', '2500'] as const
 
 export interface ExplorerQuery {
   fen: string
   database: 'masters' | 'lichess'
-  /** Lichess database only. */
+  /** Lichess database only. Default: every speed but correspondence. */
   speeds?: string[]
   ratings?: string[]
   /** YYYY-MM. The masters database counts whole years. */
@@ -54,7 +54,8 @@ function url(q: ExplorerQuery): string {
     if (q.until) params.set('until', q.until.slice(0, 4))
   } else {
     params.set('recentGames', '0')
-    if (q.speeds?.length) params.set('speeds', q.speeds.join(','))
+    // Always named, so correspondence games, which aren't supported, are never counted.
+    params.set('speeds', (q.speeds?.length ? q.speeds : EXPLORER_SPEEDS).join(','))
     if (q.ratings?.length) params.set('ratings', q.ratings.join(','))
     if (q.since) params.set('since', q.since)
     if (q.until) params.set('until', q.until)

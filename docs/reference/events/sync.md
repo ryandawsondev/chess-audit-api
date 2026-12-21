@@ -2,7 +2,7 @@
 
 Fetch a Chess.com tournament or team match and every finished game in it.
 
-Downloads a Chess.com tournament or team match: its details, its standings or teams, and every finished game in it. The players themselves are not downloaded, only their games in this event. A game also in a downloaded player’s archive is stored once. Run it again while the event is on to pick up new games. A finished event is not downloaded again unless `full=true`.
+Downloads a Chess.com live or arena tournament, or a live team match: its details, its standings or teams, and every finished game in it. The players themselves are not downloaded, only their games in this event. A game also in a downloaded player’s archive is stored once. Run it again while the event is on to pick up new games. A finished event is not downloaded again unless `full=true`. Daily tournaments and daily team matches aren’t supported: a daily tournament fails to download, and a daily team match has no type here.
 
 <Endpoint id="events/sync" />
 
@@ -26,7 +26,6 @@ A [job](/guide/jobs), with status `202 Accepted` and its address in the `Locatio
 | Type | Chess.com page | ID |
 | --- | --- | --- |
 | `tournament` | `chess.com/tournament/live/titled-tuesday-blitz-3727958` | `titled-tuesday-blitz-3727958`, the last part of the address |
-| `match` | `chess.com/club/matches/12803` | `12803` |
 | `live-match` | `chess.com/club/matches/live/5833` | `5833` |
 
 ## How it is downloaded

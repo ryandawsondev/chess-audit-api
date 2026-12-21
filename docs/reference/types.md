@@ -25,7 +25,6 @@ Types for every response. The server is type checked against this file, so they 
 | [Score loss](./analysis/score-loss) | `ScoreLoss` |
 | [Puzzles from a player’s games](./lichess/player-puzzles) | `PlayerPuzzles` |
 | [Game](./games/game) | `Game` |
-| [Games in progress](./games/current) | `CurrentGames` |
 | [Player’s clubs and events](./players/events) | `PlayerEvents` |
 | [Titled players](./chesscom/titled) | `TitledPlayers` |
 | [Leaderboards](./chesscom/leaderboards) | `Leaderboards` |

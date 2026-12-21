@@ -36,6 +36,6 @@ Only for players you have [downloaded](./sync).
   "joined": 1178556600,
   "last_online": 1797793763,
   "synced_at": 1797797524,
-  "games": { "total": 33, "analysed": 10, "by_time_class": { "bullet": 2, "daily": 30, "rapid": 1 } }
+  "games": { "total": 33, "analysed": 10, "by_time_class": { "blitz": 30, "bullet": 2, "rapid": 1 } }
 }
 ```

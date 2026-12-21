@@ -12,7 +12,7 @@ export interface JobParams {
   username?: string
   game_id?: string
   /** A Chess.com tournament or team match. */
-  event_type?: 'tournament' | 'match' | 'live-match'
+  event_type?: 'tournament' | 'live-match'
   event_id?: string
   /** A Chess.com club or country, whose members are downloaded. */
   group_type?: 'club' | 'country'

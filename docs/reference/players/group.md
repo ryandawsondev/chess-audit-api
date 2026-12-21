@@ -20,7 +20,6 @@ The member list is as it was when [read](./group-sync). Members are shown whethe
   "synced_at": 1797797524,
   "club_id": 57796,
   "country": "US",
-  "average_daily_rating": 1376,
   "created": 1482418221,
   "last_activity": 1797711212,
   "visibility": "public",

@@ -48,15 +48,14 @@ export interface LichessGame {
   initialFen?: string
   lastFen?: string
   clock?: { initial: number; increment: number }
-  daysPerTurn?: number
   tournament?: string
   swiss?: string
   pgn?: string
 }
 
-/** Lichess's speeds, as this API's time classes. */
+/** Lichess's speeds, as this API's time classes. Correspondence games aren't supported and are skipped. */
 const TIME_CLASS: Record<string, string> = {
-  ultraBullet: 'bullet', bullet: 'bullet', blitz: 'blitz', rapid: 'rapid', classical: 'classical', correspondence: 'daily'
+  ultraBullet: 'bullet', bullet: 'bullet', blitz: 'blitz', rapid: 'rapid', classical: 'classical'
 }
 
 const TERMINATION: Record<string, string> = {
@@ -79,7 +78,7 @@ const nameOf = (s: LichessSide) => s.user?.name ?? (s.aiLevel ? `Lichess AI leve
 
 export function normalizeLichessGame(g: LichessGame): NormalizedGame {
   const { moves } = parsePgn(g.pgn ?? '')
-  const timeControl = g.clock ? `${g.clock.initial}+${g.clock.increment}` : g.daysPerTurn ? `1/${g.daysPerTurn * 86400}` : '-'
+  const timeControl = g.clock ? `${g.clock.initial}+${g.clock.increment}` : '-'
   const spent = timeSpent(moves, parseTimeControl(timeControl.replace(/\+0$/, '')))
   const results = lichessResults(g)
   const side = (c: Colour) => {
@@ -90,7 +89,6 @@ export function normalizeLichessGame(g: LichessGame): NormalizedGame {
     id: g.id,
     url: `${SITE}/${g.id}`,
     endTime: Math.floor(g.lastMoveAt / 1000),
-    startTime: g.speed === 'correspondence' ? Math.floor(g.createdAt / 1000) : null,
     timeControl,
     timeClass: TIME_CLASS[g.speed] ?? g.speed,
     rules: g.variant === 'standard' || g.variant === 'fromPosition' ? 'chess' : g.variant,
@@ -121,6 +119,12 @@ export interface LichessSyncOptions {
   baseUrl?: string
 }
 
+/** Correspondence games aren't supported, so their ratings are left out. */
+function withoutCorrespondence(perfs: Record<string, unknown>): Record<string, unknown> {
+  const { correspondence: _, ...rest } = perfs
+  return rest
+}
+
 export async function syncLichessPlayer(db: Db, rawUsername: string, options: LichessSyncOptions = {}): Promise<{ games_stored: number }> {
   const username = rawUsername.trim().toLowerCase()
   const base = options.baseUrl ?? SITE
@@ -136,7 +140,7 @@ export async function syncLichessPlayer(db: Db, rawUsername: string, options: Li
   db.prepare(`
     INSERT INTO players (site, username, player_id, profile_json, stats_json) VALUES ('lichess', ?, NULL, ?, ?)
     ON CONFLICT (site, username) DO UPDATE SET profile_json = excluded.profile_json, stats_json = excluded.stats_json`)
-    .run(username, JSON.stringify(profile), JSON.stringify({ perfs: perfs ?? {}, count: count ?? {} }))
+    .run(username, JSON.stringify(profile), JSON.stringify({ perfs: withoutCorrespondence(perfs ?? {}), count: count ?? {} }))
 
   // Carry on after the newest game stored, unless asked to start again.
   const newest = db.prepare("SELECT MAX(end_time) AS t FROM player_games WHERE site = 'lichess' AND username = ?").get(username)!.t as number | null
@@ -174,7 +178,7 @@ export async function syncLichessPlayer(db: Db, rawUsername: string, options: Li
     const take = (line: string) => {
       if (!line.trim()) return
       const game = JSON.parse(line) as LichessGame
-      if (game.status === 'aborted' || game.status === 'noStart') return
+      if (game.status === 'aborted' || game.status === 'noStart' || game.speed === 'correspondence') return
       batch.push(normalizeLichessGame(game))
       if (batch.length >= BATCH) flush()
     }

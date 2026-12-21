@@ -68,7 +68,7 @@ async function gameHumanMoves(ctx: AppContext, { base, args }: Args): Promise<Ap
 }
 
 /** Lichess speeds for a time class. */
-const SPEEDS: Record<string, string[]> = { bullet: ['bullet'], blitz: ['blitz'], rapid: ['rapid'], classical: ['classical'], daily: ['correspondence'] }
+const SPEEDS: Record<string, string[]> = { bullet: ['bullet'], blitz: ['blitz'], rapid: ['rapid'], classical: ['classical'] }
 
 /** The Lichess rating band a rating falls in. */
 export function ratingBand(rating: number): string {

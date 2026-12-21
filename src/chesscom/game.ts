@@ -30,7 +30,6 @@ export function normalizeGame(game: FinishedGame): NormalizedGame {
     id: gameId(game),
     url: game.url,
     endTime: game.end_time,
-    startTime: game.start_time ?? null,
     timeControl: game.time_control,
     timeClass: game.time_class,
     rules: game.rules,

@@ -34,7 +34,6 @@ export function gameSummary(base: string, g: Row): Api.GameSummary {
     white: side('white'),
     black: side('black'),
     accuracies: g.white_accuracy === null && g.black_accuracy === null ? undefined : { white: opt(g.white_accuracy), black: opt(g.black_accuracy) },
-    start_time: opt(g.start_time),
     end_time: Number(g.end_time),
     time_control: String(g.time_control),
     ...clockOf(String(g.time_control)),
@@ -51,11 +50,10 @@ export function gameSummary(base: string, g: Row): Api.GameSummary {
   }
 }
 
-/** The time control, read: a live game's starting time and increment, or a daily game's time a move. */
-export function clockOf(timeControl: string): Pick<Api.GameSummary, 'clock' | 'seconds_per_move'> {
+/** The time control, read: the starting time and increment. */
+export function clockOf(timeControl: string): Pick<Api.GameSummary, 'clock'> {
   const tc = parseTimeControl(timeControl)
-  if (!tc) return {}
-  return tc.daily ? { seconds_per_move: tc.baseSeconds } : { clock: { initial: tc.baseSeconds, increment: tc.incrementSeconds } }
+  return tc ? { clock: { initial: tc.baseSeconds, increment: tc.incrementSeconds } } : {}
 }
 
 export type SqlValue = string | number | bigint | null
@@ -70,7 +68,7 @@ export function gameFilter(ctx: AppContext, args: Record<string, string>): { whe
     // Lichess writes 180+0 where Chess.com writes 180.
     const tc = args.time_control.replace(/\+0$/, '')
     where.push('g.time_control IN ($tc, $tc_zero)')
-    Object.assign(params, { tc, tc_zero: tc.includes('/') ? tc : `${tc}+0` })
+    Object.assign(params, { tc, tc_zero: `${tc}+0` })
   }
   if (args.rated) { where.push('g.rated = $rated'); params.rated = Number(args.rated === 'true') }
   if (args.analysed) where.push(args.analysed === 'true' ? 'g.analysed_at IS NOT NULL' : 'g.analysed_at IS NULL')

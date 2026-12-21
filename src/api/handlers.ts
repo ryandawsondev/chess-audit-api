@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto'
 import { Chess } from 'chess.js'
 import type * as Api from '../../docs/public/chess-audit-api-types.ts'
-import { deleteEvent, type EventInfo, type EventType } from '../chesscom/events.ts'
+import { deleteEvent, EVENT_NAME, type EventInfo, type EventType } from '../chesscom/events.ts'
 import type { GroupInfo, GroupSyncOptions, GroupType, Member } from '../chesscom/groups.ts'
 import { transaction, type Db } from '../db.ts'
 import { loadGame } from '../engine/analyse.ts'
@@ -231,8 +231,6 @@ function game(ctx: AppContext, { base, args }: Request): Api.Game {
 
 // ---------- Events ----------
 
-const EVENT_NAME: Record<EventType, string> = { tournament: 'tournament', match: 'daily team match', 'live-match': 'live team match' }
-
 function eventRow(ctx: AppContext, type: EventType, id: string): Row {
   const row = ctx.db.prepare('SELECT * FROM events WHERE type = ? AND id = ?').get(type, id)
   if (!row) throw new HttpError(404, `The ${EVENT_NAME[type]} "${id}" has not been downloaded. Send POST /event/${type}/${id}/sync first.`)
@@ -240,7 +238,7 @@ function eventRow(ctx: AppContext, type: EventType, id: string): Row {
 }
 
 function checkEventId(type: EventType, id: string) {
-  if (type !== 'tournament' && !/^\d+$/.test(id)) throw new HttpError(400, `"id" is not valid. A team match's ID is its number.`)
+  if (type === 'live-match' && !/^\d+$/.test(id)) throw new HttpError(400, `"id" is not valid. A team match's ID is its number.`)
 }
 
 function presentEvent(ctx: AppContext, base: string, row: Row, full: boolean): Api.Event {

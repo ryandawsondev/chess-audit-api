@@ -6,8 +6,8 @@
 
 export type Colour = 'white' | 'black'
 export type Site = 'chesscom' | 'lichess'
-/** Lichess's ultraBullet counts as bullet, and its correspondence as daily. */
-export type TimeClass = 'daily' | 'classical' | 'rapid' | 'blitz' | 'bullet'
+/** Lichess's ultraBullet counts as bullet. Daily and correspondence games aren't supported. */
+export type TimeClass = 'classical' | 'rapid' | 'blitz' | 'bullet'
 
 /** Any response that isn't 2xx or 304. */
 export interface ApiError {
@@ -80,7 +80,6 @@ export interface Group extends GroupSummary {
   description?: string
   /** Two-letter code. */
   country?: string
-  average_daily_rating?: number
   created?: number
   last_activity?: number
   visibility?: string
@@ -127,15 +126,11 @@ export interface GameSummary {
   black: GamePlayer
   /** Chess.com's own figures, where it had already worked them out. */
   accuracies?: { white?: number; black?: number }
-  /** Daily and correspondence games only. */
-  start_time?: number
   end_time: number
-  /** As the site writes it: `180+2` or `600` for live games, `1/86400` for daily ones. */
+  /** As the site writes it, such as `180+2` or `600`. */
   time_control: string
-  /** Live games: the time control read, in seconds. */
+  /** The time control read, in seconds. Missing for games without a clock. */
   clock?: { initial: number; increment: number }
-  /** Daily and correspondence games: seconds allowed a move. */
-  seconds_per_move?: number
   time_class: string
   /** `chess` for standard games, else the variant. */
   rules: string
@@ -306,8 +301,8 @@ export interface HeadToHead extends Results {
 
 // ---------- Events ----------
 
-/** `match` is a daily team match, `live-match` a live one. */
-export type EventType = 'tournament' | 'match' | 'live-match'
+/** A live or arena tournament, or a live team match. Daily ones aren't supported. */
+export type EventType = 'tournament' | 'live-match'
 
 export interface EventSummary {
   '@id': string
@@ -384,43 +379,7 @@ export interface DeletedEvent {
 
 // ---------- Chess.com, read as asked ----------
 
-/** A daily game still being played. */
-export interface CurrentGame {
-  /** Game page on Chess.com. */
-  url: string
-  white: string
-  black: string
-  /** The colour the asked-for player has. */
-  colour: Colour
-  /** It is the asked-for player's turn. */
-  to_move: boolean
-  fen: string
-  /** Moves so far, in SAN. */
-  moves: string[]
-  /** When the side to move must move by. Missing while they are on vacation. */
-  move_by?: number
-  /** Who offered a draw, if one is on offer. */
-  draw_offer?: Colour
-  start_time: number
-  last_activity: number
-  time_control: string
-  time_class: string
-  rules: string
-  rated?: boolean
-  /** The event in this API. Download it with its `sync`. */
-  tournament?: string
-  match?: string
-}
-
-export interface CurrentGames {
-  username: string
-  /** Most recently active first. */
-  games: CurrentGame[]
-  /** When Chess.com was asked. Answers are kept for a minute. */
-  fetched_at: number
-}
-
-/** Where a player plays together with others: clubs, tournaments and team matches. */
+/** Where a player plays together with others: clubs, and live tournaments and team matches. */
 export interface PlayerEvents {
   username: string
   clubs: {
@@ -435,6 +394,7 @@ export interface PlayerEvents {
     /** Its member list has been read here. */
     downloaded: boolean
   }[]
+  /** Daily tournaments are left out, except ones in progress: Chess.com doesn't say what kind those are. */
   tournaments: {
     /** The tournament in this API. */
     '@id': string
@@ -452,6 +412,7 @@ export interface PlayerEvents {
     time_class?: string
     downloaded: boolean
   }[]
+  /** Live team matches only. */
   matches: {
     /** The match in this API. */
     '@id': string
@@ -499,7 +460,7 @@ export interface LeaderboardEntry extends ChesscomPlayerRef {
 }
 
 export interface Leaderboards {
-  /** Keyed by board, such as live_blitz or daily. Boards Chess.com didn't send are left out. */
+  /** Keyed by board, such as live_blitz. Boards Chess.com didn't send are left out. */
   leaderboards: Record<string, LeaderboardEntry[]>
   fetched_at: number
 }

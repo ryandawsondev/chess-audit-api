@@ -25,7 +25,6 @@ export interface GroupInfo {
   club_id?: number
   description?: string
   country?: string
-  average_daily_rating?: number
   members_count?: number
   created?: number
   last_activity?: number
@@ -69,7 +68,7 @@ export async function syncGroup(db: Db, client: PubApiClient, type: GroupType, i
     const lists = await client.get<ClubMembers>(`/club/${encodeURIComponent(id)}/members`)
     info = {
       name: club.name, url: opt(club.url) ?? `https://www.chess.com/club/${id}`, club_id: club.club_id, description: opt(club.description),
-      country: opt(club.country?.split('/').pop()), average_daily_rating: opt(club.average_daily_rating), members_count: opt(club.members_count),
+      country: opt(club.country?.split('/').pop()), members_count: opt(club.members_count),
       created: opt(club.created), last_activity: opt(club.last_activity), visibility: opt(club.visibility)
     }
     members = ACTIVITY_ORDER.flatMap((activity) => (lists[activity] ?? []).map((m) => ({ username: m.username.toLowerCase(), activity, joined: opt(m.joined) })))

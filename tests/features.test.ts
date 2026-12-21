@@ -74,7 +74,7 @@ const LICHESS_GAMES: LichessGame[] = [
   },
   {
     id: 'bbbb2222', rated: false, variant: 'standard', speed: 'correspondence', createdAt: 1_700_100_000_000, lastMoveAt: 1_700_200_000_000, status: 'draw',
-    players: { white: { user: { id: 'carol', name: 'Carol' }, rating: 1700 }, black: { user: { id: 'bob', name: 'Bob' }, rating: 1506 } }, daysPerTurn: 3,
+    players: { white: { user: { id: 'carol', name: 'Carol' }, rating: 1700 }, black: { user: { id: 'bob', name: 'Bob' }, rating: 1506 } },
     pgn: '1. d4 d5 1/2-1/2'
   },
   { id: 'cccc3333', variant: 'standard', speed: 'bullet', createdAt: 1, lastMoveAt: 1_700_300_000_000, status: 'aborted', players: { white: {}, black: {} }, pgn: '' }
@@ -85,14 +85,13 @@ test('Lichess: results in Chess.com codes, games downloaded as a stream and carr
   assert.deepEqual(lichessResults({ status: 'outoftime' }), { white: 'timevsinsufficient', black: 'timevsinsufficient' })
   const g = normalizeLichessGame(LICHESS_GAMES[0])
   assert.deepEqual([g.timeControl, g.timeClass, g.white.rating, g.black.username, g.moves[2].spentMs], ['180+2', 'blitz', 1506, 'Lichess AI level 3', 3000])
-  assert.equal(normalizeLichessGame(LICHESS_GAMES[1]).timeControl, '1/259200')
 
   const asked: string[] = []
   delete process.env.LICHESS_TOKEN // .env may set one: this test is for downloading without it.
   const fetchImpl = (async (url: string, init?: RequestInit) => {
     asked.push(url)
     assert.equal((init?.headers as Record<string, string>).Authorization, undefined, 'no token set')
-    if (url.includes('/api/user/')) return Response.json({ id: 'bob', username: 'Bob', createdAt: 1_600_000_000_000, seenAt: 1_700_000_000_000, perfs: { blitz: { rating: 1506 } }, count: { all: 3 } })
+    if (url.includes('/api/user/')) return Response.json({ id: 'bob', username: 'Bob', createdAt: 1_600_000_000_000, seenAt: 1_700_000_000_000, perfs: { blitz: { rating: 1506 }, correspondence: { rating: 1700 } }, count: { all: 3 } })
     const since = Number(new URL(url).searchParams.get('since'))
     const lines = LICHESS_GAMES.filter((x) => x.lastMoveAt >= since).map((x) => JSON.stringify(x)).join('\n')
     return new Response(lines.slice(0, 40) === lines ? lines : new Blob([lines.slice(0, 500), lines.slice(500)]).stream(), { headers: { 'Content-Type': 'application/x-ndjson' } })
@@ -104,17 +103,17 @@ test('Lichess: results in Chess.com codes, games downloaded as a stream and carr
     const first = (await get('/player/lichess/Bob/sync', { method: 'POST' })).body
     assert.equal(first.params.site, 'lichess')
     await runJob(ctx, claimNext(db, 'sync')!)
-    assert.deepEqual((await get(`/job/${first.id}`)).body.result, { games_stored: 2 })
+    assert.deepEqual((await get(`/job/${first.id}`)).body.result, { games_stored: 1 }, 'the correspondence and aborted games are skipped')
     const profile = (await get('/player/lichess/bob')).body
-    assert.deepEqual([profile.site, profile.url, profile.joined, profile.games.total, profile.games.by_time_class], ['lichess', 'https://lichess.org/@/bob', 1_600_000_000, 2, { blitz: 1, daily: 1 }])
-    assert.deepEqual((await get('/player/lichess/bob/stats')).body.perfs, { blitz: { rating: 1506 } })
+    assert.deepEqual([profile.site, profile.url, profile.joined, profile.games.total, profile.games.by_time_class], ['lichess', 'https://lichess.org/@/bob', 1_600_000_000, 1, { blitz: 1 }])
+    assert.deepEqual((await get('/player/lichess/bob/stats')).body.perfs, { blitz: { rating: 1506 } }, 'no correspondence rating')
     const game = (await get('/game/aaaa1111')).body
     assert.deepEqual([game.site, game.url, game.white.result, game.black.result, game.termination], ['lichess', 'https://lichess.org/aaaa1111', 'win', 'checkmated', 'Checkmate'])
     assert.equal((await get('/player/chesscom/bob')).body.games.total, 0, 'sites are kept apart')
 
     enqueue(db, 'sync', { site: 'lichess', username: 'bob' })
     await runJob(ctx, claimNext(db, 'sync')!)
-    assert.equal(new URL(asked.at(-1)!).searchParams.get('since'), String(1_700_200_000_000), 'carries on from the newest game')
+    assert.equal(new URL(asked.at(-1)!).searchParams.get('since'), String(1_700_000_300_000), 'carries on from the newest game')
     const moves = (await get(`/player/lichess/bob/moves?fen=${q(STANDARD_START)}`)).body
     assert.deepEqual(moves.moves.map((m: any) => [m.san, m.wins]), [['e4', 1]])
   })

@@ -23,6 +23,10 @@ export interface SyncSummary {
 /** A month's archive is settled once it was fetched at least a day after the month ended. */
 const SETTLE_MS = 24 * 60 * 60 * 1000
 
+/** Daily games aren't supported, so their ratings and records (chess_daily, chess960_daily) are left out. */
+export const withoutDaily = (stats: PlayerStats): PlayerStats =>
+  Object.fromEntries(Object.entries(stats).filter(([key]) => !key.endsWith('_daily'))) as PlayerStats
+
 export async function syncPlayer(db: Db, client: PubApiClient, rawUsername: string, options: SyncOptions = {}): Promise<SyncSummary> {
   const username = rawUsername.trim().toLowerCase()
 
@@ -33,7 +37,7 @@ export async function syncPlayer(db: Db, client: PubApiClient, rawUsername: stri
     if (error instanceof PubApiError && error.status === 404) throw new Error(`Chess.com has no player called "${rawUsername}"`)
     throw error
   }
-  const stats = await client.get<PlayerStats>(`/player/${encodeURIComponent(username)}/stats`)
+  const stats = withoutDaily(await client.get<PlayerStats>(`/player/${encodeURIComponent(username)}/stats`))
 
   db.prepare(`
     INSERT INTO players (site, username, player_id, profile_json, stats_json)
@@ -77,7 +81,7 @@ export async function syncPlayer(db: Db, client: PubApiClient, rawUsername: stri
         .run(now, result.etag, username, m.year, m.month)
       monthsUnchanged++
     } else {
-      const games = result.data.games.map(normalizeGame)
+      const games = result.data.games.filter((g) => g.time_class !== 'daily').map(normalizeGame)
       transaction(db, () => {
         for (const game of games) storeGame(db, 'chesscom', username, game)
         db.prepare(`

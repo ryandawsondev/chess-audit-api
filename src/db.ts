@@ -2,6 +2,7 @@
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { positionKey } from './engine/replay.ts'
 
 export type Db = DatabaseSync
 
@@ -37,7 +38,6 @@ CREATE TABLE IF NOT EXISTS games (
   site            TEXT NOT NULL,
   url             TEXT NOT NULL,
   end_time        INTEGER NOT NULL,        -- unix seconds
-  start_time      INTEGER,
   time_control    TEXT NOT NULL,
   time_class      TEXT NOT NULL,
   rules           TEXT NOT NULL,
@@ -68,7 +68,7 @@ CREATE INDEX IF NOT EXISTS games_url ON games (url);
 
 -- Chess.com tournaments and team matches, downloaded as a whole.
 CREATE TABLE IF NOT EXISTS events (
-  type        TEXT NOT NULL,               -- tournament | match | live-match
+  type        TEXT NOT NULL,               -- tournament | live-match
   id          TEXT NOT NULL,               -- Chess.com's ID for it
   name        TEXT NOT NULL,
   url         TEXT NOT NULL,
@@ -268,11 +268,46 @@ INSERT OR IGNORE INTO request_gate VALUES ('lichess', 0);
 `
 
 /** Raise when the schema changes in a way CREATE IF NOT EXISTS can't apply, and add a step to MIGRATIONS. */
-const SCHEMA_VERSION = 3
+const SCHEMA_VERSION = 4
 
 /** From each older version to the next, for databases that can be brought up to date in place. */
-const MIGRATIONS: Record<number, string> = {
-  2: 'ALTER TABLE games ADD COLUMN updated_at INTEGER'
+const MIGRATIONS: Record<number, string | ((db: Db) => void)> = {
+  2: 'ALTER TABLE games ADD COLUMN updated_at INTEGER',
+  3: removeDaily
+}
+
+/**
+ * 0.5.0 dropped daily and correspondence games. Removes them with their moves, positions and phases,
+ * the evaluations and Maia-2 answers of positions only they reached, daily events, jobs about them,
+ * and daily ratings. Tables a database doesn't have yet are skipped.
+ */
+function removeDaily(db: Db) {
+  const has = (table: string) => db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table) !== undefined
+  db.exec('PRAGMA foreign_keys = ON')
+  db.function('position_key', (key) => positionKey(String(key)))
+  const daily = "SELECT id FROM games WHERE time_class = 'daily' OR time_control LIKE '1/%'"
+  transaction(db, () => {
+    db.exec(`CREATE TEMP TABLE daily_keys AS
+      SELECT key FROM game_positions WHERE game_id IN (${daily})
+      EXCEPT SELECT key FROM game_positions WHERE game_id NOT IN (${daily})`)
+    for (const table of ['evals', 'deep_evals', 'maia_answers']) {
+      if (has(table)) db.exec(`DELETE FROM ${table} WHERE position_key(fen_key) IN (SELECT key FROM temp.daily_keys)`)
+    }
+    db.exec('DROP TABLE temp.daily_keys')
+    // Explorer answers that counted correspondence games: every speed is named now.
+    db.exec("DELETE FROM explorer WHERE key LIKE '/lichess?%' AND (key NOT LIKE '%speeds=%' OR key LIKE '%correspondence%')")
+    if (has('events')) db.exec("DELETE FROM events WHERE type = 'match' OR json_extract(info_json, '$.time_class') = 'daily'")
+    db.exec(`DELETE FROM games WHERE id IN (${daily})`)
+    db.exec(`UPDATE archives SET game_count = (SELECT COUNT(*) FROM player_games pg WHERE pg.site = 'chesscom' AND pg.username = archives.username
+      AND pg.end_time >= unixepoch(printf('%04d-%02d-01', archives.year, archives.month))
+      AND pg.end_time < unixepoch(printf('%04d-%02d-01', archives.year, archives.month), '+1 month'))`)
+    db.exec("UPDATE players SET stats_json = json_remove(stats_json, '$.chess_daily', '$.chess960_daily') WHERE site = 'chesscom'")
+    db.exec("UPDATE players SET stats_json = json_remove(stats_json, '$.perfs.correspondence') WHERE site = 'lichess'")
+    if (has('player_groups')) db.exec("UPDATE player_groups SET info_json = json_remove(info_json, '$.average_daily_rating')")
+    db.exec("DELETE FROM jobs WHERE json_extract(params_json, '$.time_class') = 'daily' OR json_extract(params_json, '$.event_type') = 'match'")
+    const columns = db.prepare('PRAGMA table_info(games)').all().map((c) => String(c.name))
+    if (columns.includes('start_time')) db.exec('ALTER TABLE games DROP COLUMN start_time')
+  })
 }
 
 export function openDb(path: string): Db {
@@ -282,7 +317,13 @@ export function openDb(path: string): Db {
   const used = db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'players'").get() !== undefined
   if (used && version !== SCHEMA_VERSION) {
     let at = version
-    while (at < SCHEMA_VERSION && MIGRATIONS[at]) db.exec(MIGRATIONS[at++])
+    while (at < SCHEMA_VERSION && MIGRATIONS[at]) {
+      const step = MIGRATIONS[at++]
+      if (typeof step === 'string') db.exec(step)
+      else step(db)
+      // So a step that fails later doesn't make the next start repeat this one.
+      db.exec(`PRAGMA user_version = ${at}`)
+    }
     if (at !== SCHEMA_VERSION) {
       db.close()
       throw new Error(`${path} was made by ${version > SCHEMA_VERSION ? 'a newer' : 'an older'} version of chess-audit-api. Move it aside and download the players again.`)

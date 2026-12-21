@@ -59,19 +59,14 @@ export function parsePgn(pgn: string): ParsedPgn {
 }
 
 export interface TimeControl {
-  /** Base time in seconds (live games), or seconds per move (daily). */
   baseSeconds: number
   incrementSeconds: number
-  daily: boolean
 }
 
-/** "180", "180+2", or daily "1/259200". */
+/** "180" or "180+2". */
 export function parseTimeControl(tc: string): TimeControl | null {
-  const daily = /^1\/(\d+)$/.exec(tc)
-  if (daily) return { baseSeconds: Number(daily[1]), incrementSeconds: 0, daily: true }
-  const live = /^(\d+)(?:\+(\d+))?$/.exec(tc)
-  if (live) return { baseSeconds: Number(live[1]), incrementSeconds: Number(live[2] ?? 0), daily: false }
-  return null
+  const m = /^(\d+)(?:\+(\d+))?$/.exec(tc)
+  return m ? { baseSeconds: Number(m[1]), incrementSeconds: Number(m[2] ?? 0) } : null
 }
 
 /**
@@ -79,7 +74,7 @@ export function parseTimeControl(tc: string): TimeControl | null {
  * spent = previous clock - this clock + increment.
  */
 export function timeSpent(moves: ParsedMove[], tc: TimeControl | null): (number | null)[] {
-  if (!tc || tc.daily) return moves.map(() => null)
+  if (!tc) return moves.map(() => null)
   const last: Record<'white' | 'black', number> = {
     white: tc.baseSeconds * 1000,
     black: tc.baseSeconds * 1000

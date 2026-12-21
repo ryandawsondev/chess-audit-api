@@ -11,7 +11,7 @@ Only for events you have [downloaded](./sync). Standings and teams are as Chess.
 | Field | Type | Description |
 | --- | --- | --- |
 | `@id` | URL | This event in the API |
-| `type` | string | `tournament`, `match` or `live-match` |
+| `type` | string | `tournament` or `live-match` |
 | `id` | string | Chess.com’s ID |
 | `name` | string | Name |
 | `url` | URL | Event page on Chess.com |
@@ -28,17 +28,17 @@ Only for events you have [downloaded](./sync). Standings and teams are as Chess.
 
 ```json
 {
-  "@id": "http://127.0.0.1:3200/event/match/12803",
-  "type": "match",
-  "id": "12803",
-  "name": "Friendly 960 Match",
-  "url": "https://www.chess.com/club/matches/12803",
+  "@id": "http://127.0.0.1:3200/event/live-match/5833",
+  "type": "live-match",
+  "id": "5833",
+  "name": "Friendly Blitz Match",
+  "url": "https://www.chess.com/club/matches/live/5833",
   "status": "finished",
-  "time_class": "daily",
-  "time_control": "1/259200",
-  "rules": "chess960",
+  "time_class": "blitz",
+  "time_control": "300+2",
+  "rules": "chess",
   "start_time": 1356127200,
-  "end_time": 1363026498,
+  "end_time": 1356131400,
   "synced_at": 1797797524,
   "games": 24,
   "analysed": 0,
