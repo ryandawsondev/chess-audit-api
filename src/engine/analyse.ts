@@ -23,6 +23,10 @@ interface GameWork {
   start: string
   moves: string[]
   todo: { ply: number; fenKey: string }[]
+  /** Every position that needs an evaluation, searched by this game or another. */
+  keys: string[]
+  /** Its positions the tablebase covers. */
+  endgames: string[]
 }
 
 export interface AnalyseOptions {
@@ -44,16 +48,21 @@ export interface AnalyseSummary {
 }
 
 const tick = () => new Promise((resolve) => setImmediate(resolve))
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 /** Crashes in a row, across all engines, before a run gives up. */
 export const MAX_CONSECUTIVE_CRASHES = 3
 
-/** Games are analysed in the order given. Results are saved as they come, so a stopped run carries on later. */
+/**
+ * Games are analysed in the order given. Each is finished as soon as its positions are searched:
+ * its endgames are looked up and it is marked analysed while the engines carry on with later
+ * games, so the first games are ready within moments. Results are saved as they come, so a
+ * stopped run carries on later.
+ */
 export async function analyseGames(db: Db, lichess: Db | null, ids: string[], options: AnalyseOptions): Promise<AnalyseSummary> {
   const stopped = () => options.shouldStop?.() ?? false
   const markDone = db.prepare('UPDATE games SET analysed_at = ?1, updated_at = ?1 WHERE id = ?2')
   const claimed = new Set<string>()
   const work: GameWork[] = []
-  const endgames = new Set<string>()
   // Usual budget: any search of ours counts, as before. Deeper: only one at least this deep.
   const deep = (options.nodes ?? NODES) > NODES ? options.nodes! : 0
 
@@ -61,15 +70,18 @@ export async function analyseGames(db: Db, lichess: Db | null, ids: string[], op
     if (stopped()) break
     const game = loadGame(db, id)
     const todo: GameWork['todo'] = []
+    const keys: string[] = []
+    const endgames: string[] = []
     for (const p of game.positions) {
       if (p.terminal) continue
-      if (inTablebase(p.fen)) endgames.add(p.fen)
+      keys.push(p.fenKey)
+      if (inTablebase(p.fen)) endgames.push(p.fen)
       if (claimed.has(p.fenKey) || isCovered(evaluationsOf(db, lichess, p.fenKey), deep)) continue
       claimed.add(p.fenKey) // shared by several games: searched once
       todo.push({ ply: p.ply, fenKey: p.fenKey })
     }
     work.push({
-      id, todo,
+      id, todo, keys, endgames,
       start: game.start === STANDARD_START ? 'startpos' : game.start,
       moves: game.positions.map((p) => p.moveUci).filter((m) => m !== null)
     })
@@ -77,32 +89,46 @@ export async function analyseGames(db: Db, lichess: Db | null, ids: string[], op
     await tick() // replaying is slow work; let downloads and heartbeats through
   }
 
-  const searched = await runPool(db, work, options, stopped)
-
+  // The engines search; alongside, games are finished in order as their positions come in.
+  let searching = true
+  let failed = false
+  let analysed = 0
   let tablebaseFailed = 0
-  if (options.tablebase !== false) {
-    let done = 0
-    for (const fen of endgames) {
-      if (stopped()) break
-      try {
-        await fetchTablebase(db, fen, { maxWaitMs: 90_000 })
-      } catch {
-        tablebaseFailed++ // an optional extra: the analysis stands without it
+  const asked = new Set<string>()
+  const ready = (w: GameWork) => w.keys.every((k) => isCovered(evaluationsOf(db, lichess, k), deep))
+  const finish = async () => {
+    for (const w of work) {
+      while (searching && !ready(w) && !stopped()) await sleep(100)
+      if (failed || stopped()) return
+      if (!ready(w)) continue // a position couldn't be searched: the game is left for another run
+      if (options.tablebase !== false) {
+        for (const fen of w.endgames) {
+          if (asked.has(fen) || stopped()) continue
+          asked.add(fen)
+          try {
+            await fetchTablebase(db, fen, { maxWaitMs: 90_000 })
+          } catch {
+            tablebaseFailed++ // an optional extra: the analysis stands without it
+          }
+        }
+        if (stopped()) return
       }
-      options.onProgress?.('tablebase', ++done, endgames.size)
+      markDone.run(Date.now(), w.id)
+      analysed++
+      // Once the searching is over, what is left is finishing games.
+      if (!searching) options.onProgress?.('finishing', analysed, work.length)
     }
   }
-
-  let analysed = 0
-  if (!stopped()) {
-    for (const { id } of work) {
-      const ready = loadGame(db, id).positions.every((p) => p.terminal || isCovered(evaluationsOf(db, lichess, p.fenKey)))
-      if (ready) {
-        markDone.run(Date.now(), id)
-        analysed++
-      }
-      await tick()
-    }
+  const finishing = finish()
+  let searched = 0
+  try {
+    searched = await runPool(db, work, options, stopped)
+  } catch (error) {
+    failed = true
+    throw error
+  } finally {
+    searching = false
+    await finishing
   }
   return { games_analysed: analysed, games_failed: ids.length - analysed, positions_searched: searched, tablebase_failed: tablebaseFailed }
 }
@@ -122,7 +148,7 @@ export async function evaluatePositions(db: Db, lichess: Db | null, fens: string
     const deep = (options.nodes ?? NODES) > NODES ? options.nodes! : 0
     if (seen.has(key) || terminalState(chess) || isCovered(evaluationsOf(db, lichess, key), deep)) continue
     seen.add(key)
-    work.push({ id: key, start: fen, moves: [], todo: [{ ply: 0, fenKey: key }] })
+    work.push({ id: key, start: fen, moves: [], todo: [{ ply: 0, fenKey: key }], keys: [key], endgames: [] })
   }
   const searched = await runPool(db, work, options, () => options.shouldStop?.() ?? false)
   return { positions: fens.length, positions_searched: searched }

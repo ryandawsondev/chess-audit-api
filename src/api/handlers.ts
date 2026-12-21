@@ -487,7 +487,7 @@ function gameAnalysis(ctx: AppContext, { base, args }: Request): Api.GameAnalysi
         move: p.moveSan && p.moveUci ? { san: p.moveSan, uci: p.moveUci, score: score ? scored(score, wantsWin(args)) : undefined } : undefined,
         in_book: openings !== null && book > 0 && p.ply <= book,
         evaluations: evaluations[i].map(evaluation(p.fen, wantsWin(args))),
-        tablebase: tb ? tablebaseResult(tb) : undefined
+        tablebase: tb ? { ...tablebaseResult(tb), moves: tablebaseMoves(tb) } : undefined
       }
     })
   }
@@ -543,12 +543,15 @@ async function tablebase(ctx: AppContext, { args }: Request): Promise<Api.Tableb
   return {
     fen,
     ...tablebaseResult(entry),
-    moves: entry.moves.map((m) => {
-      const r = resultOf(m.category)
-      return { san: m.san, uci: m.uci, result: r ? FLIP[r] : undefined }
-    })
+    moves: tablebaseMoves(entry)
   }
 }
+
+/** Every legal move, with its result for the side making it. */
+const tablebaseMoves = (e: TablebaseEntry): Api.PositionTablebase['moves'] => e.moves.map((m) => {
+  const r = resultOf(m.category)
+  return { san: m.san, uci: m.uci, result: r ? FLIP[r] : undefined }
+})
 
 async function explorer(ctx: AppContext, { args }: Request): Promise<Api.Explorer> {
   const { fen } = readPosition(args.fen)

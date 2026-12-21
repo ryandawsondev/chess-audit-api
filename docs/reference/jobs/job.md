@@ -14,7 +14,7 @@ Ask every second or two while a job runs, or [follow it](./events) instead. See 
 | `kind` | string | `sync` (a download), `analysis` or `evaluate` (a batch) |
 | `status` | string | `queued`, `running`, `cancelling`, `done`, `failed` or `cancelled` |
 | `params` | object | What was asked for |
-| `progress` | object, optional | While running: `stage` (`downloading`, `preparing`, `searching` or `tablebase`), `done` and `total`. The total is per stage |
+| `progress` | object, optional | While running: `stage` (`downloading`, `preparing`, `searching` or `finishing`), `done` and `total`. The total is per stage |
 | `result` | object, optional | When done. Its counts are on the [download](../players/sync#when-it-s-done) and [analysis](../analysis/start-player#when-it-s-done) pages. A batch has `positions` and `positions_searched` |
 | `error` | string, optional | When failed, why |
 | `created_at, started_at, finished_at` | timestamp | The last two are missing until they happen |

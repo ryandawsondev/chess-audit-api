@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "chess-audit-api",
-    "version": "0.5.0",
+    "version": "0.5.1",
     "description": "Chess.com and Lichess games, engine analysis and Lichess data. Evaluations are given as the engines produced them, with no judgement of the moves.",
     "license": {
       "name": "Data: see /sources in the docs"
@@ -7065,8 +7065,8 @@
                 "description": "The game is still on a named Lichess opening line."
               },
               "tablebase": {
-                "$ref": "#/components/schemas/TablebaseResult",
-                "description": "With 7 or fewer pieces, if Lichess has answered."
+                "$ref": "#/components/schemas/PositionTablebase",
+                "description": "With 7 or fewer pieces, if Lichess has answered: the result here and after every legal move."
               }
             },
             "required": [
@@ -7748,6 +7748,47 @@
           "category"
         ]
       },
+      "PositionTablebase": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TablebaseResult"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "moves": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "san": {
+                      "type": "string"
+                    },
+                    "uci": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "enum": [
+                        "win",
+                        "draw",
+                        "loss"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "san",
+                    "uci"
+                  ]
+                },
+                "description": "Every legal move. `result` is for the side making the move."
+              }
+            },
+            "required": [
+              "moves"
+            ]
+          }
+        ]
+      },
       "Tablebase": {
         "allOf": [
           {
@@ -8037,7 +8078,7 @@
               "done",
               "total"
             ],
-            "description": "While running. `stage` is downloading, preparing, searching or tablebase."
+            "description": "While running. `stage` is downloading, preparing, searching or finishing."
           },
           "result": {
             "type": "object",

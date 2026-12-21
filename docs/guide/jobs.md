@@ -11,7 +11,9 @@ Ask for the job every second or two, or keep one connection open to [its events]
 | `downloading` | Fetching games: Chess.com's monthly archives one at a time, or Lichess's stream of games |
 | `preparing` | Replaying games and finding positions nobody has evaluated |
 | `searching` | Stockfish is searching those positions |
-| `tablebase` | Asking Lichess for exact results in endgames with 7 or fewer pieces |
+| `finishing` | The searching is done; the last games are being finished. `done` and `total` count games |
+
+An analysis finishes games newest first while Stockfish is still searching: once a game's positions are evaluated, its endgames with 7 or fewer pieces are looked up in the Lichess tablebase and it is marked analysed. So its first games can be read within moments, long before the job ends.
 
 ## Statuses
 

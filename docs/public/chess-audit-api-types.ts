@@ -575,8 +575,8 @@ export interface AnalysedPosition extends PositionEvaluation {
   move?: { san: string; uci: string; score?: MoveScore }
   /** The game is still on a named Lichess opening line. */
   in_book: boolean
-  /** With 7 or fewer pieces, if Lichess has answered. */
-  tablebase?: TablebaseResult
+  /** With 7 or fewer pieces, if Lichess has answered: the result here and after every legal move. */
+  tablebase?: PositionTablebase
 }
 
 export interface GameAnalysis {
@@ -729,6 +729,11 @@ export interface TablebaseResult {
   dtm?: number
 }
 
+export interface PositionTablebase extends TablebaseResult {
+  /** Every legal move. `result` is for the side making the move. */
+  moves: { san: string; uci: string; result?: 'win' | 'draw' | 'loss' }[]
+}
+
 export interface Tablebase extends TablebaseResult {
   fen: string
   /** Every legal move. `result` is for the side making the move. */
@@ -785,7 +790,7 @@ export interface Job {
     /** Nodes per search, when deeper than usual. */
     nodes?: number
   }
-  /** While running. `stage` is downloading, preparing, searching or tablebase. */
+  /** While running. `stage` is downloading, preparing, searching or finishing. */
   progress?: { stage: string; done: number; total: number }
   /** When done. Counts of what was downloaded or analysed. */
   result?: Record<string, number>

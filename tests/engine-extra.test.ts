@@ -149,3 +149,17 @@ test('a game in the explorer: the band of each mover, until the band has no game
     else process.env.LICHESS_TOKEN = before
   }
 })
+
+test('game analysis: an endgame position carries the tablebase result after every move, so no extra request is needed', () => withApi(async (get, { db }) => {
+  const fen = '6k1/6pp/8/8/8/8/6PP/3R2K1 w - - 0 1' // 7 pieces
+  const pgn = `[Event "x"]\n[SetUp "1"]\n[FEN "${fen}"]\n\n1. Rd8+ 1-0`
+  storeGame(db, 'chesscom', 'bob', normalizeGame(chesscomGame('tb', 'alice', 'bob', 100, { uuid: 'tb', pgn })))
+  db.prepare('UPDATE games SET analysed_at = 1').run()
+  db.prepare('INSERT INTO tablebase (fen, category, dtz, dtm, moves_json, fetched_at) VALUES (?, ?, ?, ?, ?, 1)')
+    .run('6k1/6pp/8/8/8/8/6PP/3R2K1 w - - 0', 'win', 1, 1, JSON.stringify([{ uci: 'd1d8', san: 'Rd8+', category: 'loss' }, { uci: 'g1f1', san: 'Kf1', category: 'draw' }]))
+  const { body } = await get('/game/tb/analysis')
+  assert.deepEqual(body.positions[0].tablebase, {
+    category: 'win', result: 'win', dtz: 1, dtm: 1,
+    moves: [{ san: 'Rd8+', uci: 'd1d8', result: 'win' }, { san: 'Kf1', uci: 'g1f1', result: 'draw' }]
+  })
+}))

@@ -425,7 +425,7 @@ The job's \`result\` has \`games_analysed\`, \`games_failed\` (games still missi
 | \`terminal\` | string, optional | \`checkmate\`, \`stalemate\` or \`draw\` (not enough material). Such positions have no evaluations |
 | \`in_book\` | boolean | Every position so far is on a named Lichess opening line |
 | \`evaluations\` | array | [Evaluations](/guide/evaluations), preferred first |
-| \`tablebase\` | object, optional | With 7 or fewer pieces: \`category\`, \`result\`, \`dtz\` and \`dtm\`, as from the [tablebase](../lichess/tablebase) |
+| \`tablebase\` | object, optional | With 7 or fewer pieces: \`category\`, \`result\`, \`dtz\`, \`dtm\` and every legal move's \`result\` in \`moves\`, as from the [tablebase](../lichess/tablebase) |
 
 \`\`\`json
 {
@@ -749,7 +749,7 @@ The band is the one the player’s rating falls in: \`1600\` is 1600 to 1799, an
         ['kind', 'string', '`sync` (a download), `analysis` or `evaluate` (a batch)'],
         ['status', 'string', '`queued`, `running`, `cancelling`, `done`, `failed` or `cancelled`'],
         ['params', 'object', 'What was asked for'],
-        ['progress', 'object, optional', 'While running: `stage` (`downloading`, `preparing`, `searching` or `tablebase`), `done` and `total`. The total is per stage'],
+        ['progress', 'object, optional', 'While running: `stage` (`downloading`, `preparing`, `searching` or `finishing`), `done` and `total`. The total is per stage'],
         ['result', 'object, optional', 'When done. Its counts are on the [download](../players/sync#when-it-s-done) and [analysis](../analysis/start-player#when-it-s-done) pages. A batch has `positions` and `positions_searched`'],
         ['error', 'string, optional', 'When failed, why'],
         ['created_at, started_at, finished_at', 'timestamp', 'The last two are missing until they happen']

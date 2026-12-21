@@ -6,7 +6,7 @@ if (existsSync('.env')) process.loadEnvFile('.env')
 
 const env = (name: string) => process.env[name]?.trim() || undefined
 
-export const VERSION = '0.5.0'
+export const VERSION = '0.5.1'
 export const HOST = env('HOST') ?? '127.0.0.1'
 export const PORT = Number(env('PORT') ?? 3200)
 export const DB_PATH = env('DB_PATH') ?? 'data/chess-audit-api.db'

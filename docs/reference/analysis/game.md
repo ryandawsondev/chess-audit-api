@@ -31,7 +31,7 @@ Every position of the game with every evaluation known for it. Nothing here judg
 | `terminal` | string, optional | `checkmate`, `stalemate` or `draw` (not enough material). Such positions have no evaluations |
 | `in_book` | boolean | Every position so far is on a named Lichess opening line |
 | `evaluations` | array | [Evaluations](/guide/evaluations), preferred first |
-| `tablebase` | object, optional | With 7 or fewer pieces: `category`, `result`, `dtz` and `dtm`, as from the [tablebase](../lichess/tablebase) |
+| `tablebase` | object, optional | With 7 or fewer pieces: `category`, `result`, `dtz`, `dtm` and every legal move's `result` in `moves`, as from the [tablebase](../lichess/tablebase) |
 
 ```json
 {

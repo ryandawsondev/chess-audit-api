@@ -8,8 +8,8 @@ import { normalizeGame } from '../src/chesscom/game.ts'
 import { storeGame } from '../src/games/store.ts'
 import { stockfishPath } from '../src/config.ts'
 import { openDb, type Db } from '../src/db.ts'
-import { loadGame } from '../src/engine/analyse.ts'
-import { evaluationsOf } from '../src/engine/evaluations.ts'
+import { analyseGames, loadGame } from '../src/engine/analyse.ts'
+import { evaluationsOf, NODES, storeEvaluation } from '../src/engine/evaluations.ts'
 import { Evaluator } from '../src/engine/evaluator.ts'
 import { liveEngineCount } from '../src/engine/uci.ts'
 import { cancelJob, claimNext, enqueue, getJob, MAX_ATTEMPTS, recoverStaleJobs, STALE_AFTER_MS } from '../src/jobs/queue.ts'
@@ -116,6 +116,56 @@ test('analysis: every position is evaluated once, shared ones included, and engi
   assert.ok(evaluationsOf(db, null, '4k3/8/8/8/8/8/8/4K2R w K -')[0].lines[0].cp! > 300 || evaluationsOf(db, null, '4k3/8/8/8/8/8/8/4K2R w K -')[0].lines[0].mate! > 0)
   await evaluator.close()
   assert.equal(liveEngineCount(), 0)
+  db.close()
+})
+
+test('analysis: games are marked analysed newest first as their positions come in, before the searching ends', { skip: enginePath ? false : 'Stockfish not installed' }, async () => {
+  const db = openDb(':memory:')
+  const pgns = ['1. d4 d5 2. c4 e6 3. Nc3 Nf6 1-0', '1. e4 c5 2. Nf3 d6 3. d4 cxd4 1-0', '1. c4 e5 2. g3 Nf6 3. Bg2 d5 1-0']
+  pgns.forEach((pgn, i) => storeGame(db, 'chesscom', 'bob', normalizeGame({ ...game(`g${i}`, 3 - i), pgn })))
+  const ids = ['g0', 'g1', 'g2'] // newest first
+  const analysedAt = (id: string) => db.prepare('SELECT analysed_at FROM games WHERE id = ?').get(id)!.analysed_at as number | null
+  let newestDoneWhileSearching = false
+  const summary = await analyseGames(db, null, ids, {
+    enginePath, engines: 1, tablebase: false,
+    onProgress: (stage, done, total) => { if (stage === 'searching' && done < total && analysedAt('g0') !== null) newestDoneWhileSearching = true }
+  })
+  assert.equal(summary.games_analysed, 3)
+  assert.ok(newestDoneWhileSearching, 'the newest game is ready before the last one is searched')
+  const times = ids.map((id) => analysedAt(id)!)
+  assert.deepEqual([...times].sort((a, b) => a - b), times, 'marked in the order given')
+  db.close()
+})
+
+/** A game whose every position already has an evaluation at the usual budget. */
+const evaluatedGame = (db: Db) => {
+  storeGame(db, 'chesscom', 'bob', normalizeGame(game('a')))
+  const line = (move: string) => ({ cp: 0, mate: null, wdl: null, depth: 10, pv: [move] })
+  for (const p of loadGame(db, 'a').positions) {
+    if (!p.terminal) storeEvaluation(db, p.fenKey, 'test', { bestmove: 'a2a3', lines: [line('a2a3'), line('a2a4')], nodes: NODES, depth: 10, timeMs: 1 } as never)
+  }
+  return () => db.prepare("SELECT analysed_at FROM games WHERE id = 'a'").get()!.analysed_at as number | null
+}
+
+test('deeper analysis: a run that fails does not mark a game analysed on its usual evaluations', async () => {
+  const db = openDb(':memory:')
+  const analysedAt = evaluatedGame(db)
+  await assert.rejects(analyseGames(db, null, ['a'], { enginePath: null, engines: 1, tablebase: false, nodes: NODES * 2 }), /Stockfish not found/)
+  assert.equal(analysedAt(), null)
+  db.close()
+})
+
+test('deeper analysis: a game is marked analysed only once its deeper searches are in', { skip: enginePath ? false : 'Stockfish not installed' }, async () => {
+  const db = openDb(':memory:')
+  const analysedAt = evaluatedGame(db)
+  let early = false
+  const summary = await analyseGames(db, null, ['a'], {
+    enginePath, engines: 1, tablebase: false, nodes: NODES * 2,
+    onProgress: (stage, done, total) => { if (stage === 'searching' && done < total && analysedAt() !== null) early = true }
+  })
+  assert.equal(early, false, 'marked before its deeper searches finished')
+  assert.deepEqual([summary.games_analysed, summary.positions_searched], [1, 7])
+  assert.notEqual(analysedAt(), null)
   db.close()
 })
 
