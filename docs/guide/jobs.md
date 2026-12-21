@@ -39,3 +39,16 @@ Results are saved as they come. If a job is cancelled, or the server stops, the 
 - Stopping the server with Ctrl+C puts running jobs back in the queue. They carry on next time.
 - If the server is killed, its jobs are queued again a minute after it next starts. A job that has been cut short 3 times this way is marked failed.
 - Cancelling and asking again carries on where it stopped.
+
+## Callbacks
+
+Instead of following a job, give any `POST` that starts one a `callback` address. When the job ends, however it ends, the worker sends the [job](/reference/jobs/job) there as JSON in a `POST`, with `X-Chess-Audit-Event` set to `job.done`, `job.failed` or `job.cancelled`. Any `2xx` answer counts as received. Otherwise it is sent again after 5 s, 10 s, 20 s and 40 s, then given up. The job's `callbacks` show how each went.
+
+```bash
+curl -X POST "http://127.0.0.1:3200/player/chesscom/erik/analysis?callback=http://127.0.0.1:8080/done"
+```
+
+Asking for work already under way adds the callback to that job, so each address is told once.
+
+- **Where callbacks can go.** Only to the hosts in `CALLBACK_HOSTS`, by default this computer (`localhost,127.0.0.1,[::1]`). That stops the API being used to reach other machines on its network. Redirects are not followed.
+- **Checking where it came from.** With `CALLBACK_SECRET` set, each callback has `X-Chess-Audit-Signature: sha256=<hex>`, the HMAC-SHA256 of the body with that secret. Work it out from the raw body and compare.

@@ -2,7 +2,7 @@
 
 Analyse a single game.
 
-Only standard chess games with at least one move. A game that is already analysed finishes at once.
+Only standard chess games with at least one move. A game that is already analysed finishes at once, unless `nodes` asks for [deeper searches](/guide/evaluations#deeper-searches) than it has: then each position not yet known that deep is searched again. Use it to check positions before showing them.
 
 <Endpoint id="analysis/start-game" />
 

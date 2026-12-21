@@ -51,6 +51,62 @@ export interface DeletedPlayer {
   games_deleted: number
 }
 
+/** A Chess.com club, or the players who give a country on their profile. */
+export type GroupType = 'club' | 'country'
+
+export interface GroupSummary {
+  '@id': string
+  type: GroupType
+  /** The club's name in its address, or the country's two-letter code. */
+  id: string
+  name: string
+  /** Club page on Chess.com. */
+  url?: string
+  /** Members in the list Chess.com gave. */
+  members_count: number
+  /** Of those, players downloaded here. */
+  downloaded: number
+  /** When the member list was read. */
+  synced_at: number
+}
+
+export interface GroupList {
+  groups: GroupSummary[]
+}
+
+export interface Group extends GroupSummary {
+  /** Clubs only, from here to `visibility`. */
+  club_id?: number
+  description?: string
+  /** Two-letter code. */
+  country?: string
+  average_daily_rating?: number
+  created?: number
+  last_activity?: number
+  visibility?: string
+  /** Most active first: a club's members active this week, then this month, then the rest. */
+  members: GroupMember[]
+  /** The next page of members. Missing on the last one. */
+  next?: string
+}
+
+export interface GroupMember {
+  username: string
+  /** Clubs: when the member was last active. */
+  activity?: 'weekly' | 'monthly' | 'all_time'
+  /** Clubs: when they joined. */
+  joined?: number
+  /** The downloaded player, if downloaded. */
+  player?: string
+  /** Games stored for them. */
+  games?: number
+}
+
+export interface DeletedGroup {
+  type: GroupType
+  id: string
+}
+
 // ---------- Games ----------
 
 export interface GamePlayer {
@@ -74,7 +130,12 @@ export interface GameSummary {
   /** Daily and correspondence games only. */
   start_time?: number
   end_time: number
+  /** As the site writes it: `180+2` or `600` for live games, `1/86400` for daily ones. */
   time_control: string
+  /** Live games: the time control read, in seconds. */
+  clock?: { initial: number; increment: number }
+  /** Daily and correspondence games: seconds allowed a move. */
+  seconds_per_move?: number
   time_class: string
   /** `chess` for standard games, else the variant. */
   rules: string
@@ -85,6 +146,10 @@ export interface GameSummary {
   /** Number of half-moves. */
   plies: number
   analysed: boolean
+  /** When the analysis finished. */
+  analysed_at?: number
+  /** When the game was stored, last changed or analysed. Missing for games stored before 0.4.0 and not analysed since. */
+  updated_at?: number
   /** With the `fen` filter: the half-move at which the game first reached the position. */
   reached_at_ply?: number
 }
@@ -143,6 +208,330 @@ export interface PlayerMoves extends Results {
   moves: (Results & { uci: string; san: string; last_played: number })[]
 }
 
+// ---------- A player's games, counted ----------
+
+export interface TreeMove extends Results {
+  uci: string
+  san: string
+  /** The moves played next, most played first. */
+  moves: TreeMove[]
+}
+
+/** The moves played from a position in a player's games, and after them, to a depth. Results are the player's. */
+export interface PlayerTree extends Results {
+  fen: string
+  depth: number
+  moves: TreeMove[]
+}
+
+/** A spread of times, in ms. */
+export interface TimeSpread {
+  moves: number
+  mean_ms?: number
+  /** The middle time, and the ones a tenth and nine tenths of the way up. */
+  median_ms?: number
+  p10_ms?: number
+  p90_ms?: number
+}
+
+export interface ClockSide extends TimeSpread {
+  by_phase: Record<Phase, TimeSpread>
+  /** By the share of the starting time left before the move, such as 0-10 for under 10%. */
+  by_time_left: (TimeSpread & { from_percent: number; to_percent: number })[]
+}
+
+/** Time spent on moves in a player's live games with clock times, for them and their opponents. */
+export interface ClockStats {
+  games: number
+  player: ClockSide
+  opponent: ClockSide
+}
+
+/** Moves counted by how much they lost against the best line. */
+export interface LossSpread {
+  moves: number
+  mean_cp?: number
+  /** One count per bucket of `edges`. */
+  counts: number[]
+}
+
+export interface LossSide extends LossSpread {
+  /** By phase, time class or nothing, as `by` asked. */
+  groups: Record<string, LossSpread>
+}
+
+/** How much each move of a player's analysed games lost, in centipawns, for them and their opponents. */
+export interface ScoreLoss {
+  /** Bucket edges: bucket i counts losses from edges[i] up to the next edge, and the last one everything above. */
+  edges: number[]
+  by: 'phase' | 'time_class' | 'none'
+  games: number
+  /** Moves with no score to compare. */
+  unscored: number
+  player: LossSide
+  opponent: LossSide
+}
+
+/** Lichess puzzles whose position came up in a player's games. */
+export interface PlayerPuzzles {
+  /** Most games first. */
+  puzzles: (Puzzle & { games: { game: string; id: string; ply: number; solver: 'player' | 'opponent' }[] })[]
+}
+
+export interface Opponent extends Results {
+  username: string
+  /** The opponent in this API, if downloaded. */
+  player?: string
+  /** Their rating in the most recent game, and the mean over all games. */
+  rating?: number
+  mean_rating?: number
+  last_played: number
+}
+
+export interface OpponentList {
+  /** Most games first. */
+  opponents: Opponent[]
+}
+
+/** Two players' games against each other. Results are the first player's. */
+export interface HeadToHead extends Results {
+  player: string
+  opponent: string
+  as_white: Results
+  as_black: Results
+  by_time_class: Record<string, Results>
+  /** Their games, newest first, up to `limit`. */
+  recent: GameSummary[]
+}
+
+// ---------- Events ----------
+
+/** `match` is a daily team match, `live-match` a live one. */
+export type EventType = 'tournament' | 'match' | 'live-match'
+
+export interface EventSummary {
+  '@id': string
+  type: EventType
+  /** Chess.com's ID: the tournament's name in its address, or the match number. */
+  id: string
+  name: string
+  /** Event page on Chess.com. */
+  url: string
+  /** As Chess.com gives it, such as registration, in_progress or finished. */
+  status: string
+  time_class?: string
+  time_control?: string
+  rules?: string
+  /** Tournaments only. */
+  rated?: boolean
+  start_time?: number
+  end_time?: number
+  /** When the last download finished. Missing until one has. */
+  synced_at?: number
+  /** Finished games stored. */
+  games: number
+  /** Of those, games with every position evaluated. */
+  analysed: number
+}
+
+export interface EventList {
+  /** Most recently started first. */
+  events: EventSummary[]
+}
+
+export interface Event extends EventSummary {
+  description?: string
+  /** Tournaments: everyone registered, and how they stand, such as winner or eliminated. */
+  players?: { username: string; status: string }[]
+  /** Tournaments: points in each group of each round, as Chess.com counts them. */
+  rounds?: {
+    round: number
+    groups: { group: number; players: { username: string; points: number; tie_break?: number; advancing: boolean }[] }[]
+  }[]
+  /** Team matches. */
+  boards?: number
+  /** Team matches: both teams, with each player's results by colour, as Chess.com's result codes. */
+  teams?: {
+    name: string
+    url?: string
+    score: number
+    result?: string
+    players: { username: string; rating?: number; played_as_white?: string; played_as_black?: string }[]
+  }[]
+}
+
+export interface EventGame extends GameSummary {
+  /** Tournaments: the round and the group within it, from 1. */
+  round?: number
+  group?: number
+  /** Team matches: the board, from 1. */
+  board?: number
+}
+
+export interface EventGameList {
+  /** Oldest first. */
+  games: EventGame[]
+  /** The next page. Missing on the last one. */
+  next?: string
+}
+
+export interface DeletedEvent {
+  type: EventType
+  id: string
+  /** Games removed. Games a downloaded player or another event also has stay. */
+  games_deleted: number
+}
+
+// ---------- Chess.com, read as asked ----------
+
+/** A daily game still being played. */
+export interface CurrentGame {
+  /** Game page on Chess.com. */
+  url: string
+  white: string
+  black: string
+  /** The colour the asked-for player has. */
+  colour: Colour
+  /** It is the asked-for player's turn. */
+  to_move: boolean
+  fen: string
+  /** Moves so far, in SAN. */
+  moves: string[]
+  /** When the side to move must move by. Missing while they are on vacation. */
+  move_by?: number
+  /** Who offered a draw, if one is on offer. */
+  draw_offer?: Colour
+  start_time: number
+  last_activity: number
+  time_control: string
+  time_class: string
+  rules: string
+  rated?: boolean
+  /** The event in this API. Download it with its `sync`. */
+  tournament?: string
+  match?: string
+}
+
+export interface CurrentGames {
+  username: string
+  /** Most recently active first. */
+  games: CurrentGame[]
+  /** When Chess.com was asked. Answers are kept for a minute. */
+  fetched_at: number
+}
+
+/** Where a player plays together with others: clubs, tournaments and team matches. */
+export interface PlayerEvents {
+  username: string
+  clubs: {
+    /** The club in this API. Download its members with its `sync`. */
+    '@id': string
+    id: string
+    name: string
+    /** Club page on Chess.com. */
+    url: string
+    joined: number
+    last_activity: number
+    /** Its member list has been read here. */
+    downloaded: boolean
+  }[]
+  tournaments: {
+    /** The tournament in this API. */
+    '@id': string
+    id: string
+    url: string
+    state: 'finished' | 'in_progress' | 'registered'
+    /** As Chess.com gives it, such as winner, eliminated or registered. */
+    status: string
+    wins?: number
+    losses?: number
+    draws?: number
+    placement?: number
+    points_awarded?: number
+    total_players?: number
+    time_class?: string
+    downloaded: boolean
+  }[]
+  matches: {
+    /** The match in this API. */
+    '@id': string
+    type: EventType
+    id: string
+    name: string
+    url: string
+    state: 'finished' | 'in_progress' | 'registered'
+    /** The player's club in it. */
+    club?: string
+    board?: number
+    /** Chess.com's result codes. */
+    played_as_white?: string
+    played_as_black?: string
+    downloaded: boolean
+  }[]
+  /** When Chess.com was asked. Answers are kept for 10 minutes. */
+  fetched_at: number
+}
+
+export interface ChesscomPlayerRef {
+  username: string
+  /** The downloaded player in this API, if downloaded. */
+  player?: string
+}
+
+export interface TitledPlayers {
+  title: string
+  players: ChesscomPlayerRef[]
+  fetched_at: number
+}
+
+export interface LeaderboardEntry extends ChesscomPlayerRef {
+  /** 1 to 50. */
+  rank: number
+  /** The rating, or the board's own score. */
+  score: number
+  name?: string
+  title?: string
+  /** Two-letter code. */
+  country?: string
+  wins?: number
+  losses?: number
+  draws?: number
+}
+
+export interface Leaderboards {
+  /** Keyed by board, such as live_blitz or daily. Boards Chess.com didn't send are left out. */
+  leaderboards: Record<string, LeaderboardEntry[]>
+  fetched_at: number
+}
+
+export interface Streamers {
+  streamers: (ChesscomPlayerRef & {
+    /** Chess.com profile page. */
+    url: string
+    avatar?: string
+    is_live: boolean
+    platforms: { type: string; channel_url: string; is_live: boolean; stream_url?: string }[]
+  })[]
+  fetched_at: number
+}
+
+/** A Chess.com puzzle. Unlike a Lichess one, the solver moves first. */
+export interface ChesscomPuzzle {
+  title: string
+  /** Puzzle page on Chess.com. */
+  url: string
+  publish_time: number
+  /** The position the solver faces. */
+  fen: string
+  side_to_move: Colour
+  /** The solution, in UCI notation, starting with the solver's move. */
+  moves: string[]
+  /** The same moves in SAN. */
+  san: string[]
+  /** A picture of the position. */
+  image: string
+}
+
 // ---------- Engine analysis ----------
 
 export interface EvaluationLine {
@@ -150,6 +539,8 @@ export interface EvaluationLine {
   cp?: number
   /** Moves to mate. Negative if the side to move gets mated. */
   mate?: number
+  /** With `win_chance=true`: the score as a win chance for the side to move, 0 to 100, by Lichess's formula. A forced mate is 100 or 0. */
+  win_chance?: number
   /** Stockfish's win, draw and loss estimate per 1000. Our own searches only. */
   wdl?: [win: number, draw: number, loss: number]
   /** Our own searches only. A node limit can stop a search before a lower-ranked line reaches its full depth. */
@@ -182,6 +573,8 @@ export interface PositionEvaluation {
 export interface MoveScore {
   cp?: number
   mate?: number
+  /** With `win_chance=true`: for the side that played the move, 0 to 100. A move that mates is 100, one that draws 50. */
+  win_chance?: number
   wdl?: [win: number, draw: number, loss: number]
   /** The move ends the game. */
   terminal?: 'checkmate' | 'stalemate' | 'draw'
@@ -208,9 +601,13 @@ export interface SideMaterial {
   pieces: number
 }
 
+export type Phase = 'opening' | 'middlegame' | 'endgame'
+
 export interface AnalysedPosition extends PositionEvaluation {
   /** Half-moves played before this position. 0 is the start. */
   ply: number
+  /** The game's phase here, divided the way Lichess divides games. */
+  phase: Phase
   legal_moves: number
   material: Material
   /** The move played from here, and its score when known. Missing in the last position. */
@@ -230,7 +627,18 @@ export interface GameAnalysis {
   complete: boolean
   /** The last named Lichess opening the game reached. */
   opening?: Opening
+  /**
+   * Where each phase starts, as a ply, divided the way Lichess does: the middlegame at the first position with
+   * 10 or fewer pieces (kings and pawns not counted), a sparse back rank, or the armies in contact; the endgame
+   * at the first with 6 or fewer. Missing if the game never got there. A game can go from opening to endgame.
+   */
+  phases: { middlegame?: number; endgame?: number }
   positions: AnalysedPosition[]
+}
+
+/** One line of a player's analyses: a game analysis with the game's ID. */
+export interface GameAnalysisLine extends GameAnalysis {
+  id: string
 }
 
 export interface MoveEvaluation {
@@ -257,6 +665,52 @@ export interface HumanMoves {
   expected_score: number
   /** Every legal move, most likely first. Probabilities add up to about 1. */
   moves: { uci: string; san: string; probability: number }[]
+}
+
+/** Maia-2's view of each move of a game: how likely a player of the mover's rating was to play it. */
+export interface GameHumanMoves {
+  game: string
+  model: string
+  /** The ratings asked about: the game's, unless others were given. */
+  ratings: { white: number; black: number }
+  /** Every position with a move played from it. */
+  positions: {
+    ply: number
+    side_to_move: Colour
+    rating: number
+    opponent_rating: number
+    /** The move played: its probability, and its place among the legal moves, 1 being Maia-2's most likely. */
+    move: { san: string; uci: string; probability: number; rank: number }
+    /** Maia-2's expected score for the side to move, 0 to 1. */
+    expected_score: number
+    /** The most likely moves, as many as `top` asked for. */
+    moves: { uci: string; san: string; probability: number }[]
+  }[]
+}
+
+/** What Lichess players of the mover's rating band played in each position of a game. */
+export interface GameExplorer {
+  game: string
+  /** Lichess speeds counted. */
+  speeds: string[]
+  /** Positions from the start, until the explorer has no games or `plies` is reached. */
+  positions: {
+    ply: number
+    side_to_move: Colour
+    /** Lichess rating bands counted, such as 1600 for 1600 to 1799. */
+    ratings: string[]
+    /** Games from this position, by result. */
+    white: number
+    draws: number
+    black: number
+    /** The move played and how often players in the band played it. Its counts are 0 if none did. */
+    move: { san: string; uci: string; white: number; draws: number; black: number }
+    /** The most played moves, as many as `top` asked for. */
+    moves: { uci: string; san: string; white: number; draws: number; black: number; average_rating?: number }[]
+  }[]
+  /** False if Lichess stopped answering before the end. `error` says why. */
+  complete: boolean
+  error?: string
 }
 
 // ---------- Lichess data ----------
@@ -363,13 +817,21 @@ export interface Job {
   kind: 'sync' | 'analysis' | 'evaluate'
   status: 'queued' | 'running' | 'cancelling' | 'done' | 'failed' | 'cancelled'
   /** What was asked for. */
-  params: { site?: Site; username?: string; game_id?: string; time_class?: string; limit?: number; full?: boolean; since?: string; positions?: number; checksum?: string }
+  params: {
+    site?: Site; username?: string; game_id?: string; event_type?: EventType; event_id?: string
+    group_type?: GroupType; group_id?: string; members?: 'weekly' | 'monthly' | 'all'
+    time_class?: string; limit?: number; full?: boolean; since?: string; positions?: number; checksum?: string
+    /** Nodes per search, when deeper than usual. */
+    nodes?: number
+  }
   /** While running. `stage` is downloading, preparing, searching or tablebase. */
   progress?: { stage: string; done: number; total: number }
   /** When done. Counts of what was downloaded or analysed. */
   result?: Record<string, number>
   /** When failed. */
   error?: string
+  /** Addresses to tell when the job ends, and whether they have been told. Missing if none were given. */
+  callbacks?: { url: string; status: 'waiting' | 'delivered' | 'failed'; delivered_at?: number; error?: string }[]
   created_at: number
   started_at?: number
   finished_at?: number

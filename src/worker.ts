@@ -3,8 +3,9 @@
  * process, so heavy work never slows the API down. It stops when the server goes away.
  */
 import { PubApiClient } from './chesscom/client.ts'
-import { chesscomUserAgent, DB_PATH, engineCount, LICHESS_DB_PATH, stockfishPath } from './config.ts'
+import { CALLBACK_SECRET, chesscomUserAgent, DB_PATH, engineCount, LICHESS_DB_PATH, stockfishPath } from './config.ts'
 import { openDb } from './db.ts'
+import { deliverCallbacks } from './jobs/callbacks.ts'
 import { claimNext, recoverStaleJobs, type JobKind } from './jobs/queue.ts'
 import { runJob, type JobContext } from './jobs/run.ts'
 import { openLichessDb } from './lichess/db.ts'
@@ -33,7 +34,14 @@ async function lane(kind: JobKind[]) {
     else await new Promise((resolve) => setTimeout(resolve, 500))
   }
 }
-await Promise.all([lane(['sync']), lane(['analysis', 'evaluate'])])
+/** Tells callback addresses about jobs that have ended, however they ended. */
+async function callbacks() {
+  while (!stopping) {
+    await deliverCallbacks(db, { secret: CALLBACK_SECRET }).catch((error) => console.error(error))
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+  }
+}
+await Promise.all([lane(['sync']), lane(['analysis', 'evaluate']), callbacks()])
 ctx.lichess?.close()
 db.close()
 if (process.connected) process.disconnect()

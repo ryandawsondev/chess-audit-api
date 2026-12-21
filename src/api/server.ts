@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { checkKey, RateLimiter, type ApiKey, type LimitName } from './auth.ts'
 import { endpoints, type Endpoint, type EndpointId, type Param } from './endpoints.ts'
+import { once } from 'node:events'
+import { ByteStream } from './common.ts'
 import { EventStream, handlers, HttpError, Reply, type AppContext } from './handlers.ts'
 
 interface Route {
@@ -110,7 +112,7 @@ export function createApi(ctx: AppContext, options: ServerOptions = {}): Server 
     }
   }
 
-  async function handle(req: IncomingMessage, res: ServerResponse): Promise<Reply | EventStream> {
+  async function handle(req: IncomingMessage, res: ServerResponse): Promise<Reply | EventStream | ByteStream> {
     const origin = req.headers.origin
     const host = `http://${req.headers.host ?? 'localhost'}`
     // Other websites open in the same browser must not be able to start jobs or read games.
@@ -146,11 +148,11 @@ export function createApi(ctx: AppContext, options: ServerOptions = {}): Server 
     const args = readArgs(found.route, found.match!, url.searchParams)
     const body = endpoint.body ? await readBody(req, endpoint.body.maxBytes) : undefined
     const result = await handlers[endpoint.id](ctx, { base: url.origin, args, body })
-    return result instanceof Reply || result instanceof EventStream ? result : new Reply(200, result)
+    return result instanceof Reply || result instanceof EventStream || result instanceof ByteStream ? result : new Reply(200, result)
   }
 
   return createServer(async (req, res) => {
-    let reply: Reply | EventStream
+    let reply: Reply | EventStream | ByteStream
     try {
       reply = await handle(req, res)
     } catch (error) {
@@ -160,6 +162,7 @@ export function createApi(ctx: AppContext, options: ServerOptions = {}): Server 
         error instanceof HttpError ? error.headers : {})
     }
     if (reply instanceof EventStream) return stream(req, res, reply)
+    if (reply instanceof ByteStream) return sendChunks(req, res, reply)
     const body = reply.body === null ? '' : typeof reply.body === 'string' ? reply.body : JSON.stringify(reply.body)
     if (body) res.setHeader('Content-Type', 'application/json; charset=utf-8')
     res.setHeader('Cache-Control', 'no-cache')
@@ -171,6 +174,22 @@ export function createApi(ctx: AppContext, options: ServerOptions = {}): Server 
     }
     res.writeHead(reply.status).end(req.method === 'HEAD' ? undefined : body)
   })
+}
+
+async function sendChunks(req: IncomingMessage, res: ServerResponse, body: ByteStream) {
+  res.writeHead(200, { 'Cache-Control': 'no-cache', ...body.headers })
+  if (req.method === 'HEAD') return void res.end()
+  let closed = false
+  res.on('close', () => { closed = true })
+  try {
+    for await (const chunk of body.chunks()) {
+      if (closed) break
+      if (!res.write(chunk)) await once(res, 'drain')
+    }
+  } catch (error) {
+    console.error(error)
+  }
+  res.end()
 }
 
 async function stream(req: IncomingMessage, res: ServerResponse, events: EventStream) {

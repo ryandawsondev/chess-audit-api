@@ -10,7 +10,7 @@ Useful as a first request: it shows what the server can do.
 
 ```json
 {
-  "version": "0.3.0",
+  "version": "0.4.0",
   "stockfish": true,
   "maia": true,
   "chesscom_contact": true,

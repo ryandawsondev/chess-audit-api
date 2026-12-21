@@ -11,6 +11,13 @@ export interface JobParams {
   site?: 'chesscom' | 'lichess'
   username?: string
   game_id?: string
+  /** A Chess.com tournament or team match. */
+  event_type?: 'tournament' | 'match' | 'live-match'
+  event_id?: string
+  /** A Chess.com club or country, whose members are downloaded. */
+  group_type?: 'club' | 'country'
+  group_id?: string
+  members?: 'weekly' | 'monthly' | 'all'
   time_class?: string
   limit?: number
   full?: boolean
@@ -18,6 +25,8 @@ export interface JobParams {
   /** Batch evaluation: how many positions, and a checksum of them so the same batch is queued once. */
   positions?: number
   checksum?: string
+  /** Nodes per search, when deeper than usual. */
+  nodes?: number
 }
 
 export interface Job {
@@ -96,6 +105,12 @@ export function claimNext(db: Db, kinds: JobKind | JobKind[]): Job | null {
 export function activeJobsFor(db: Db, site: string, username: string): Job[] {
   return db.prepare(`SELECT * FROM jobs WHERE username = ? AND json_extract(params_json, '$.site') = ?
     AND status IN ('queued', 'running', 'cancelling') ORDER BY id`).all(username, site).map(toJob)
+}
+
+/** Active jobs for an event, which must finish before the event can be deleted. */
+export function activeJobsForEvent(db: Db, type: string, id: string): Job[] {
+  return db.prepare(`SELECT * FROM jobs WHERE json_extract(params_json, '$.event_type') = ? AND json_extract(params_json, '$.event_id') = ?
+    AND status IN ('queued', 'running', 'cancelling') ORDER BY id`).all(type, id).map(toJob)
 }
 
 export function reportProgress(db: Db, id: number, stage: string, done: number, total: number): void {

@@ -17,7 +17,9 @@ The ID is the `id` from the [list of games](./list).
 | `accuracies` | object, optional | Chess.com’s own accuracy figures, where it had worked them out. This API adds none of its own |
 | `start_time` | timestamp, optional | Daily and correspondence games only |
 | `end_time` | timestamp | When the game ended |
-| `time_control` | string | Such as `180+2`, or `1/86400` for daily |
+| `time_control` | string | As the site writes it: such as `180+2`, or `1/86400` for daily |
+| `clock` | object, optional | Live games: `initial` and `increment`, in seconds |
+| `seconds_per_move` | integer, optional | Daily games: seconds allowed a move |
 | `time_class` | string | `daily`, `classical`, `rapid`, `blitz` or `bullet`. Lichess’s ultraBullet counts as bullet, and its correspondence as daily |
 | `rules` | string | `chess`, or a variant such as `chess960`. Only `chess` games can be analysed |
 | `rated` | boolean, optional | Whether the game was rated |

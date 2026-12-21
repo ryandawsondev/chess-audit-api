@@ -2,7 +2,7 @@
 
 Every position of a game, with its evaluations.
 
-Every position of the game with every evaluation known for it. Nothing here judges the moves: there are no labels, accuracy scores or win chances. What to make of the numbers is left to you.
+Every position of the game with every evaluation known for it. Nothing here judges the moves: there are no labels or accuracy scores, and win chances only if asked for with `win_chance=true` (see [win chance](/guide/evaluations#win-chance)). What to make of the numbers is left to you.
 
 <Endpoint id="analysis/game" />
 
@@ -14,6 +14,7 @@ Every position of the game with every evaluation known for it. Nothing here judg
 | `analysed_at` | timestamp | When the analysis finished |
 | `complete` | boolean | False if a move couldn’t be read, so the positions stop early. Rare |
 | `opening` | object, optional | The last named [Lichess opening](/guide/lichess-data#openings) the game passed through, as `eco` and `name` |
+| `phases` | object | The ply where the `middlegame` and the `endgame` start, divided as Lichess divides games. Either is missing if the game never got there. See below |
 | `positions` | array | One per position, the start first. See below |
 
 ### Each position
@@ -21,6 +22,7 @@ Every position of the game with every evaluation known for it. Nothing here judg
 | Field | Type | Description |
 | --- | --- | --- |
 | `ply` | integer | Half-moves played before it. 0 is the start |
+| `phase` | string | `opening`, `middlegame` or `endgame` |
 | `fen` | string | The position |
 | `side_to_move` | string | `white` or `black` |
 | `legal_moves` | integer | 1 means the move was forced |
@@ -34,6 +36,7 @@ Every position of the game with every evaluation known for it. Nothing here judg
 ```json
 {
   "ply": 12,
+  "phase": "opening",
   "fen": "rnbq1rk1/1pp1ppbp/p2p1np1/8/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 0 7",
   "side_to_move": "white",
   "legal_moves": 38,

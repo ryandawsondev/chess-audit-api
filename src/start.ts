@@ -3,7 +3,8 @@ import { fork, type ChildProcess } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { hasKeys } from './api/auth.ts'
 import { createApi } from './api/server.ts'
-import { CORS_ORIGINS, DB_PATH, hasChesscomContact, HOST, isLoopback, LICHESS_DB_PATH, maiaCommand, PORT, RATE_LIMITS, REQUIRE_API_KEY, stockfishPath, VERSION } from './config.ts'
+import { PubApiClient } from './chesscom/client.ts'
+import { CALLBACK_HOSTS, chesscomUserAgent, CORS_ORIGINS, DB_PATH, hasChesscomContact, HOST, isLoopback, LICHESS_DB_PATH, maiaCommand, PORT, RATE_LIMITS, REQUIRE_API_KEY, stockfishPath, VERSION } from './config.ts'
 import { openDb } from './db.ts'
 import { Evaluator } from './engine/evaluator.ts'
 import { Maia } from './engine/maia.ts'
@@ -46,8 +47,9 @@ function startWorker() {
   })
 }
 
+const chesscom = new PubApiClient({ userAgent: chesscomUserAgent(), maxRetries: 2, timeoutMs: 15_000 })
 const server = createApi(
-  { db, lichess, evaluator, maia, openapi, version: VERSION, chesscomContact: hasChesscomContact(), lichessToken: Boolean(lichessToken()), keysRequired: REQUIRE_API_KEY },
+  { db, lichess, chesscom, callbackHosts: CALLBACK_HOSTS, evaluator, maia, openapi, version: VERSION, chesscomContact: hasChesscomContact(), lichessToken: Boolean(lichessToken()), keysRequired: REQUIRE_API_KEY },
   { origins: CORS_ORIGINS, host: HOST, requireKey: REQUIRE_API_KEY, limits: RATE_LIMITS }
 )
 server.on('error', (error: NodeJS.ErrnoException) => {

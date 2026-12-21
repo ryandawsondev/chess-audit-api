@@ -1,15 +1,18 @@
 /** What each endpoint returns. Parameters have been checked against the catalogue by then. */
 import { createHash } from 'node:crypto'
-import { validateFen, Chess } from 'chess.js'
+import { Chess } from 'chess.js'
 import type * as Api from '../../docs/public/chess-audit-api-types.ts'
+import { deleteEvent, type EventInfo, type EventType } from '../chesscom/events.ts'
+import type { GroupInfo, GroupSyncOptions, GroupType, Member } from '../chesscom/groups.ts'
 import { transaction, type Db } from '../db.ts'
 import { loadGame } from '../engine/analyse.ts'
-import { evaluationsOf, isCovered, lichessEvaluations, moveScore, stockfishEvaluation, type Evaluation as StoredEvaluation } from '../engine/evaluations.ts'
-import type { Evaluator } from '../engine/evaluator.ts'
-import { MaiaError, type Maia } from '../engine/maia.ts'
+import { divide, phaseAt } from '../engine/divider.ts'
+import { evaluationsOf, isCovered, lichessEvaluations, moveScore, NODES, stockfishEvaluations } from '../engine/evaluations.ts'
+import { MaiaError } from '../engine/maia.ts'
 import { fenKey, positionKey, STANDARD_START, terminalState } from '../engine/replay.ts'
 import { deletePlayer, outcomeOf, type Site } from '../games/store.ts'
-import { activeJobsFor, cancelJob, enqueue, getJob, listJobs, type Job, type JobKind, type JobParams } from '../jobs/queue.ts'
+import { activeJobsFor, activeJobsForEvent, cancelJob, enqueue, getJob, listJobs, type Job, type JobKind, type JobParams } from '../jobs/queue.ts'
+import { addCallback, callbackProblem, presentJob } from '../jobs/callbacks.ts'
 import { batchPositions } from '../jobs/run.ts'
 import { importInfo, type LichessData } from '../lichess/db.ts'
 import { fetchExplorer } from '../lichess/explorer.ts'
@@ -18,81 +21,17 @@ import { bookLength, openingName } from '../lichess/openings.ts'
 import { openingTagName, puzzleIndexInfo } from '../lichess/puzzleIndex.ts'
 import { puzzleById, puzzleThemeCounts, QUALITY, randomPuzzle, themeName, type Puzzle } from '../lichess/puzzles.ts'
 import { fetchTablebase, inTablebase, readTablebase, resultOf, type TablebaseEntry } from '../lichess/tablebase.ts'
+import { chesscomHandlers } from './chesscom.ts'
+import { gameHandlers } from './games.ts'
+import { statsHandlers } from './stats.ts'
+import { ByteStream, EventStream, HttpError, LOOPBACK_HOSTS, opt, Reply, seconds, sleep, type AppContext, type Handler, type Request, type Row } from './common.ts'
+import { evaluation, gameFilter, gameRow, gameSummary, materialOf, playerRow, readPosition, scored, side, wantsWin, type SqlValue } from './lookup.ts'
 import { MAX_BATCH, type EndpointId } from './endpoints.ts'
 
-export interface AppContext {
-  db: Db
-  lichess: Db | null
-  /** Null when Stockfish isn't installed. */
-  evaluator: Evaluator | null
-  /** Null when Maia-2 isn't set up. */
-  maia?: Maia | null
-  version: string
-  chesscomContact: boolean
-  lichessToken?: boolean
-  keysRequired?: boolean
-  /** The OpenAPI document, from docs/public/openapi.json. */
-  openapi?: Record<string, unknown> | null
-  /** Replaced in tests. */
-  fetchImpl?: typeof fetch
-}
-
-export interface Request {
-  /** Address the client used, for links. */
-  base: string
-  /** Path and query parameters that were given or have a default. */
-  args: Record<string, string>
-  /** The request body, for endpoints that take one. */
-  body?: string
-}
-
-export class HttpError extends Error {
-  readonly status: number
-  readonly headers: Record<string, string>
-  constructor(status: number, message: string, headers: Record<string, string> = {}) {
-    super(message)
-    this.status = status
-    this.headers = headers
-  }
-}
-
-/** A reply that isn't a plain 200. */
-export class Reply {
-  readonly status: number
-  readonly body: unknown
-  readonly headers: Record<string, string>
-  constructor(status: number, body: unknown, headers: Record<string, string> = {}) {
-    this.status = status
-    this.body = body
-    this.headers = headers
-  }
-}
-
-/** Server-sent events. `run` sends events until it returns or the client goes away. */
-export class EventStream {
-  readonly run: (send: (event: string, data: unknown) => void, closed: () => boolean) => Promise<void>
-  constructor(run: EventStream['run']) {
-    this.run = run
-  }
-}
-
-/** Nullable columns become optional fields: the server leaves undefined out of the JSON. */
-const opt = <T>(v: unknown): T | undefined => (v === null || v === undefined ? undefined : (v as T))
-const seconds = (ms: unknown): number | undefined => (typeof ms === 'number' ? Math.floor(ms / 1000) : undefined)
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
-
-type Handler = (ctx: AppContext, req: Request) => object | Promise<object>
-type Row = Record<string, unknown>
-
-const SITE_NAME: Record<Site, string> = { chesscom: 'Chess.com', lichess: 'Lichess' }
+export { EventStream, HttpError, Reply, type AppContext, type Request } from './common.ts'
+export { clockOf, materialOf, readPosition, sanLine } from './lookup.ts'
 
 // ---------- Players ----------
-
-function playerRow(ctx: AppContext, site: Site, username: string): Row {
-  const row = ctx.db.prepare('SELECT * FROM players WHERE site = ? AND username = ?').get(site, username)
-  if (!row) throw new HttpError(404, `The ${SITE_NAME[site]} player "${username}" has not been downloaded. Send POST /player/${site}/${username}/sync first.`)
-  return row
-}
 
 function player(ctx: AppContext, base: string, row: Row): Api.Player {
   const site = row.site as Site
@@ -127,60 +66,51 @@ function removePlayer(ctx: AppContext, { args }: Request): Api.DeletedPlayer {
   return { site, username: args.username, games_deleted }
 }
 
-// ---------- Games ----------
+// ---------- Clubs and countries ----------
 
-function gameRow(ctx: AppContext, id: string): Row {
-  const row = ctx.db.prepare('SELECT * FROM games WHERE id = ?').get(id)
-  if (!row) throw new HttpError(404, `Game "${id}" is not stored.`)
+function groupRow(ctx: AppContext, type: GroupType, id: string): Row {
+  const row = ctx.db.prepare('SELECT * FROM player_groups WHERE type = ? AND id = ?').get(type, id)
+  if (!row) throw new HttpError(404, `The ${type} "${id}" has not been read. Send POST /group/${type}/${id}/sync first.`)
   return row
 }
 
-function gameSummary(base: string, g: Row): Api.GameSummary {
-  const side = (c: Api.Colour): Api.GamePlayer => ({
-    username: String(g[`${c}_username`]), rating: opt(g[`${c}_rating`]), result: String(g[`${c}_result`])
-  })
+/** Club IDs are kept as given, country codes in capitals, as Chess.com writes them. */
+const groupId = (type: GroupType, id: string) => {
+  if (type === 'country' && !/^[A-Za-z]{2}$/.test(id)) throw new HttpError(400, '"id" is not valid. A country is its two-letter code, such as GB.')
+  return type === 'country' ? id.toUpperCase() : id
+}
+
+function presentGroup(ctx: AppContext, base: string, row: Row, page?: { args: Record<string, string> }): Api.Group | Api.GroupSummary {
+  const type = row.type as GroupType
+  const info = JSON.parse(String(row.info_json)) as GroupInfo
+  const members = JSON.parse(String(row.members_json)) as Member[]
+  const downloaded = new Map(ctx.db.prepare(`SELECT p.username, (SELECT COUNT(*) FROM player_games pg WHERE pg.site = 'chesscom' AND pg.username = p.username) AS games
+    FROM players p WHERE p.site = 'chesscom' AND p.username IN (SELECT value ->> 'username' FROM json_each(?))`).all(String(row.members_json))
+    .map((r) => [String(r.username), Number(r.games)]))
+  const self = `${base}/group/${type}/${encodeURIComponent(String(row.id))}`
+  const { members_count: _, ...details } = info
+  const summary: Api.GroupSummary = {
+    '@id': self, type, id: String(row.id), name: info.name, url: info.url,
+    members_count: members.length, downloaded: downloaded.size, synced_at: seconds(row.synced_at)!
+  }
+  if (!page) return summary
+  const { args } = page
+  const filtered = args.downloaded ? members.filter((m) => downloaded.has(m.username) === (args.downloaded === 'true')) : members
+  const [offset, limit] = [Number(args.offset ?? 0), Number(args.limit)]
+  const { type: __, id: ___, ...query } = args
   return {
-    '@id': `${base}/game/${encodeURIComponent(String(g.id))}`,
-    id: String(g.id),
-    site: g.site as Site,
-    url: String(g.url),
-    white: side('white'),
-    black: side('black'),
-    accuracies: g.white_accuracy === null && g.black_accuracy === null ? undefined : { white: opt(g.white_accuracy), black: opt(g.black_accuracy) },
-    start_time: opt(g.start_time),
-    end_time: Number(g.end_time),
-    time_control: String(g.time_control),
-    time_class: String(g.time_class),
-    rules: String(g.rules),
-    rated: g.rated === null ? undefined : g.rated === 1,
-    opening: g.eco === null && g.opening_name === null ? undefined : { eco: opt(g.eco), name: opt(g.opening_name), url: opt(g.opening_url) },
-    termination: opt(g.termination),
-    plies: Number(g.ply_count),
-    analysed: g.analysed_at !== null,
-    reached_at_ply: opt(g.reached_ply)
+    ...summary,
+    ...details,
+    members: filtered.slice(offset, offset + limit).map((m) => ({
+      ...m,
+      player: downloaded.has(m.username) ? `${base}/player/chesscom/${m.username}` : undefined,
+      games: downloaded.get(m.username)
+    })),
+    next: offset + limit < filtered.length ? `${self}?${new URLSearchParams({ ...query, offset: String(offset + limit) })}` : undefined
   }
 }
 
-type SqlValue = string | number | bigint | null
-
-/** The WHERE clause for a player's games, from the filters shared by the list, the export and the moves. */
-function gameFilter(ctx: AppContext, args: Record<string, string>): { where: string; params: Record<string, SqlValue>; position: bigint | null } {
-  playerRow(ctx, args.site as Site, args.username)
-  const where = ['pg.site = $site', 'pg.username = $username']
-  const params: Record<string, SqlValue> = { site: args.site, username: args.username }
-  if (args.time_class) { where.push('pg.time_class = $time_class'); params.time_class = args.time_class }
-  if (args.rated) { where.push('g.rated = $rated'); params.rated = Number(args.rated === 'true') }
-  if (args.analysed) where.push(args.analysed === 'true' ? 'g.analysed_at IS NOT NULL' : 'g.analysed_at IS NULL')
-  if (args.from) { where.push('pg.end_time >= $from'); params.from = Number(args.from) }
-  if (args.to) { where.push('pg.end_time < $to'); params.to = Number(args.to) }
-  let position: bigint | null = null
-  if (args.fen) {
-    position = positionKey(readPosition(args.fen).key)
-    where.push('EXISTS (SELECT 1 FROM game_positions gp WHERE gp.game_id = pg.game_id AND gp.key = $position)')
-    params.position = position
-  }
-  return { where: where.join(' AND '), params, position }
-}
+// ---------- Games ----------
 
 function listGames(ctx: AppContext, { base, args }: Request): Api.GameList {
   const filter = gameFilter(ctx, args)
@@ -299,32 +229,87 @@ function game(ctx: AppContext, { base, args }: Request): Api.Game {
   }
 }
 
-// ---------- Jobs ----------
+// ---------- Events ----------
 
-function presentJob(base: string, j: Job): Api.Job {
+const EVENT_NAME: Record<EventType, string> = { tournament: 'tournament', match: 'daily team match', 'live-match': 'live team match' }
+
+function eventRow(ctx: AppContext, type: EventType, id: string): Row {
+  const row = ctx.db.prepare('SELECT * FROM events WHERE type = ? AND id = ?').get(type, id)
+  if (!row) throw new HttpError(404, `The ${EVENT_NAME[type]} "${id}" has not been downloaded. Send POST /event/${type}/${id}/sync first.`)
+  return row
+}
+
+function checkEventId(type: EventType, id: string) {
+  if (type !== 'tournament' && !/^\d+$/.test(id)) throw new HttpError(400, `"id" is not valid. A team match's ID is its number.`)
+}
+
+function presentEvent(ctx: AppContext, base: string, row: Row, full: boolean): Api.Event {
+  const info = JSON.parse(String(row.info_json)) as EventInfo
+  const counts = ctx.db.prepare(`SELECT COUNT(*) AS games, COUNT(g.analysed_at) AS analysed FROM event_games eg JOIN games g ON g.id = eg.game_id
+    WHERE eg.type = ? AND eg.event_id = ?`).get(String(row.type), String(row.id))!
+  const { description, players, rounds, boards, teams, ...summary } = info
   return {
-    '@id': `${base}/job/${j.id}`,
-    id: j.id,
-    kind: j.kind,
-    status: j.status,
-    params: j.params,
-    progress: j.stage ? { stage: j.stage, done: j.done, total: j.total } : undefined,
-    result: j.result ?? undefined,
-    error: j.error ?? undefined,
-    created_at: seconds(j.createdAt)!,
-    started_at: seconds(j.startedAt),
-    finished_at: seconds(j.finishedAt)
+    '@id': `${base}/event/${row.type}/${encodeURIComponent(String(row.id))}`,
+    ...summary,
+    synced_at: seconds(row.synced_at),
+    games: Number(counts.games),
+    analysed: Number(counts.analysed),
+    ...(full ? { description, players, rounds, boards, teams } : {})
   }
 }
 
-/** 202 with the job, whether it is new or the same work was already under way. */
-function startJob(ctx: AppContext, base: string, kind: JobKind, params: JobParams, created?: (job: Job) => void): Reply {
+function eventGames(ctx: AppContext, { base, args }: Request): Api.EventGameList {
+  const type = args.type as EventType
+  eventRow(ctx, type, args.id)
+  const limit = Number(args.limit)
+  const where = ['eg.type = $type', 'eg.event_id = $id']
+  const params: Record<string, SqlValue> = { type, id: args.id, limit: limit + 1 }
+  if (args.analysed) where.push(args.analysed === 'true' ? 'g.analysed_at IS NOT NULL' : 'g.analysed_at IS NULL')
+  if (args.username) { where.push('(lower(g.white_username) = $username OR lower(g.black_username) = $username)'); params.username = args.username }
+  if (args.cursor) {
+    const [time, id] = args.cursor.split('~')
+    where.push('(g.end_time, g.id) > ($cursor_time, $cursor_id)')
+    Object.assign(params, { cursor_time: Number(time), cursor_id: id })
+  }
+  const rows = ctx.db.prepare(`SELECT g.*, eg.round, eg.grp, eg.board FROM event_games eg JOIN games g ON g.id = eg.game_id
+    WHERE ${where.join(' AND ')} ORDER BY g.end_time, g.id LIMIT $limit`).all(params)
+  const page = rows.slice(0, limit)
+  let next: string | undefined
+  if (rows.length > limit) {
+    const { type: _, id, ...query } = args
+    const last = page[page.length - 1]
+    next = `${base}/event/${type}/${encodeURIComponent(id)}/games?${new URLSearchParams({ ...query, cursor: `${last.end_time}~${last.id}` })}`
+  }
+  return {
+    games: page.map((g) => ({ ...gameSummary(base, g), round: opt(g.round), group: opt(g.grp), board: opt(g.board) })),
+    next
+  }
+}
+
+function removeEvent(ctx: AppContext, { args }: Request): Api.DeletedEvent {
+  const type = args.type as EventType
+  eventRow(ctx, type, args.id)
+  const active = activeJobsForEvent(ctx.db, type, args.id)
+  if (active.length) throw new HttpError(409, `Jobs for this event are still running: ${active.map((j) => j.id).join(', ')}. Cancel them first.`)
+  const { games_deleted } = transaction(ctx.db, () => deleteEvent(ctx.db, type, args.id))
+  return { type, id: args.id, games_deleted }
+}
+
+// ---------- Jobs ----------
+
+/** 202 with the job, whether it is new or the same work was already under way. A `callback` is added either way. */
+function startJob(ctx: AppContext, { base, args }: Pick<Request, 'base' | 'args'>, kind: JobKind, params: JobParams, created?: (job: Job) => void): Reply {
+  if (args.callback) {
+    const problem = callbackProblem(args.callback, ctx.callbackHosts ?? LOOPBACK_HOSTS)
+    if (problem) throw new HttpError(400, problem)
+  }
   const queued = transaction(ctx.db, () => {
     const r = enqueue(ctx.db, kind, params)
     if (r.created) created?.(r.job)
+    if (args.callback) addCallback(ctx.db, r.job.id, args.callback, base)
     return r.job
   })
-  const job = presentJob(base, queued)
+  const job = presentJob(base, queued, ctx.db)
   return new Reply(202, job, { Location: job['@id'] })
 }
 
@@ -343,7 +328,7 @@ function followJob(ctx: AppContext, { base, args }: Request): EventStream {
     while (!closed()) {
       const job = getJob(ctx.db, Number(args.id))
       if (!job) return
-      const shown = presentJob(base, job)
+      const shown = presentJob(base, job, ctx.db)
       const text = JSON.stringify(shown)
       if (text !== last) {
         send('job', shown)
@@ -361,63 +346,20 @@ function followJob(ctx: AppContext, { base, args }: Request): EventStream {
 
 // ---------- Positions ----------
 
-/** A legal position from the `fen` parameter, with the move counters filled in. */
-export function readPosition(text: string, name = 'fen'): { fen: string; key: string; chess: Chess } {
-  const parts = text.trim().split(/\s+/)
-  const fen = [...parts, ...['0', '1'].slice(parts.length - 4)].join(' ')
-  const check = parts.length < 4 ? { ok: false, error: 'it needs at least four parts' } : validateFen(fen)
-  if (!check.ok) throw new HttpError(400, `"${name}" is not valid: ${check.error}`)
-  // Stockfish crashes on positions that can't happen, so turn them away here.
-  const [board, side, , ...rest] = fen.split(' ')
-  const tooMany = [/[A-Z]/g, /[a-z]/g].some((pieces) => (board.match(pieces) ?? []).length > 16)
-  const other = new Chess(`${board} ${side === 'w' ? 'b' : 'w'} - - ${rest.slice(1).join(' ')}`, { skipValidation: true })
-  if (tooMany || other.inCheck()) throw new HttpError(400, `"${name}" is not a possible position.`)
-  const chess = new Chess(fen)
-  // chess.js drops an en passant square no pawn can use, as it does in games, so keys match.
-  return { fen: chess.fen(), key: fenKey(chess.fen()), chess }
-}
-
-const side = (chess: Chess): Api.Colour => (chess.turn() === 'w' ? 'white' : 'black')
-
-/** A line of UCI moves from `fen` in SAN, stopping before the first move that doesn't apply. */
-export function sanLine(fen: string, pv: string[]): string[] {
-  const san: string[] = []
-  try {
-    const chess = new Chess(fen)
-    for (const uci of pv) san.push(chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] }).san)
-  } catch { /* the rest of the line doesn't apply */ }
-  return san
-}
-
-/** An evaluation of the position `fen`, with each line also in SAN. */
-const evaluation = (fen: string) => (e: StoredEvaluation): Api.Evaluation => ({
-  ...e,
-  lines: e.lines.map((l) => ({ cp: opt(l.cp), mate: opt(l.mate), wdl: opt(l.wdl), depth: l.depth, pv: l.pv, san: sanLine(fen, l.pv) }))
-})
-
-const VALUES: Record<string, number> = { n: 3, b: 3, r: 5, q: 9 }
-
-/** Each side's pawns, and its other pieces at the usual values (kings not counted). */
-export function materialOf(fen: string): Api.Material {
-  const material: Api.Material = { white: { pawns: 0, pieces: 0 }, black: { pawns: 0, pieces: 0 } }
-  for (const ch of fen.split(' ')[0]) {
-    const side = ch === ch.toUpperCase() ? material.white : material.black
-    const piece = ch.toLowerCase()
-    if (piece === 'p') side.pawns++
-    else if (VALUES[piece]) side.pieces += VALUES[piece]
-  }
-  return material
-}
-
-/** Make sure some search ranked two moves here, searching now if needed. */
-async function ensureCovered(ctx: AppContext, fen: string, key: string): Promise<void> {
-  if (isCovered(evaluationsOf(ctx.db, ctx.lichess, key))) return
+/** Search now with Stockfish, at `nodes`, unless a search of ours that deep is stored. */
+async function search(ctx: AppContext, fen: string, nodes: number): Promise<void> {
   if (!ctx.evaluator) throw new HttpError(503, 'Stockfish is not installed. Run `npm run install-stockfish` and restart.')
   try {
-    await ctx.evaluator.ensure(fen)
+    await ctx.evaluator.ensure(fen, nodes)
   } catch {
     throw new HttpError(500, 'Stockfish could not evaluate this position.')
   }
+}
+
+/** Make sure some search of at least `nodes` ranked two moves here, searching now if needed. */
+async function ensureCovered(ctx: AppContext, fen: string, key: string, nodes = NODES): Promise<void> {
+  if (isCovered(evaluationsOf(ctx.db, ctx.lichess, key), nodes > NODES ? nodes : 0)) return
+  await search(ctx, fen, nodes)
 }
 
 async function evaluatePosition(ctx: AppContext, { args }: Request): Promise<Api.PositionEvaluation> {
@@ -425,20 +367,17 @@ async function evaluatePosition(ctx: AppContext, { args }: Request): Promise<Api
   const terminal = terminalState(chess) ?? undefined
   const head = { fen, side_to_move: side(chess), terminal }
   if (terminal) return { ...head, evaluations: [] }
+  const nodes = Number(args.nodes)
   const read = () => {
     if (args.source === 'lichess') return lichessEvaluations(ctx.lichess, key)
-    if (args.source === 'stockfish') return [stockfishEvaluation(ctx.db, key)].filter((e) => e !== null)
+    if (args.source === 'stockfish') return stockfishEvaluations(ctx.db, key)
     return evaluationsOf(ctx.db, ctx.lichess, key)
   }
   if (args.source === 'lichess') lichessData(ctx, 'evals')
-  else if (args.source === 'stockfish' && !stockfishEvaluation(ctx.db, key)) {
-    if (!ctx.evaluator) throw new HttpError(503, 'Stockfish is not installed. Run `npm run install-stockfish` and restart.')
-    await ctx.evaluator.ensure(fen).catch(() => { throw new HttpError(500, 'Stockfish could not evaluate this position.') })
-  } else await ensureCovered(ctx, fen, key)
-  return { ...head, evaluations: read().map(evaluation(fen)) }
+  else if (args.source === 'stockfish') await search(ctx, fen, nodes)
+  else await ensureCovered(ctx, fen, key, nodes)
+  return { ...head, evaluations: read().map(evaluation(fen, wantsWin(args))) }
 }
-
-const toMoveScore = (s: NonNullable<ReturnType<typeof moveScore>>): Api.MoveScore => s
 
 async function evaluateMove(ctx: AppContext, { args }: Request): Promise<Api.MoveEvaluation> {
   const { fen, key, chess } = readPosition(args.fen)
@@ -450,18 +389,22 @@ async function evaluateMove(ctx: AppContext, { args }: Request): Promise<Api.Mov
   } catch {
     throw new HttpError(400, `"${args.move}" is not a legal move here.`)
   }
-  await ensureCovered(ctx, fen, key)
+  const nodes = Number(args.nodes)
+  await ensureCovered(ctx, fen, key, nodes)
   const here = evaluationsOf(ctx.db, ctx.lichess, key)
   let score = moveScore(here, move.lan, { terminal: null, evaluations: [] })
   if (score?.from !== 'ranked_line') {
     const terminal = terminalState(chess)
-    if (!terminal) await ensureCovered(ctx, chess.fen(), fenKey(chess.fen()))
+    if (!terminal) await ensureCovered(ctx, chess.fen(), fenKey(chess.fen()), nodes)
     score = moveScore(here, move.lan, { terminal, evaluations: terminal ? [] : evaluationsOf(ctx.db, ctx.lichess, fenKey(chess.fen())) })
   }
-  return { fen, move: { san: move.san, uci: move.lan }, score: toMoveScore(score!), evaluations: here.map(evaluation(fen)) }
+  return { fen, move: { san: move.san, uci: move.lan }, score: scored(score!, wantsWin(args)), evaluations: here.map(evaluation(fen, wantsWin(args))) }
 }
 
-function startBatch(ctx: AppContext, { base, body }: Request): Reply {
+/** A job's node budget: left out at the usual one, so the same work is still recognised as the same. */
+const deeper = (args: Record<string, string>) => (Number(args.nodes) > NODES ? Number(args.nodes) : undefined)
+
+function startBatch(ctx: AppContext, { base, args, body }: Request): Reply {
   const lines = (body ?? '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
   if (!lines.length) throw new HttpError(400, 'Send the positions in the body, one FEN per line.')
   if (lines.length > MAX_BATCH) throw new HttpError(400, `A batch can have up to ${MAX_BATCH} positions. This one has ${lines.length}.`)
@@ -473,7 +416,7 @@ function startBatch(ctx: AppContext, { base, body }: Request): Reply {
     }
   })
   const checksum = createHash('sha1').update(fens.join('\n')).digest('hex').slice(0, 16)
-  return startJob(ctx, base, 'evaluate', { positions: fens.length, checksum }, (job) => {
+  return startJob(ctx, { base, args }, 'evaluate', { positions: fens.length, checksum, nodes: deeper(args) }, (job) => {
     const insert = ctx.db.prepare('INSERT INTO job_positions (job_id, idx, fen) VALUES (?, ?, ?)')
     fens.forEach((fen, i) => insert.run(job.id, i, fen))
   })
@@ -487,7 +430,7 @@ function batchResults(ctx: AppContext, { base, args }: Request): Api.BatchEvalua
     positions: batchPositions(ctx.db, job.id).map((fen) => {
       const chess = new Chess(fen)
       const terminal = terminalState(chess) ?? undefined
-      return { fen, side_to_move: side(chess), terminal, evaluations: terminal ? [] : evaluationsOf(ctx.db, ctx.lichess, fenKey(fen)).map(evaluation(fen)) }
+      return { fen, side_to_move: side(chess), terminal, evaluations: terminal ? [] : evaluationsOf(ctx.db, ctx.lichess, fenKey(fen)).map(evaluation(fen, wantsWin(args))) }
     })
   }
 }
@@ -523,30 +466,54 @@ function gameAnalysis(ctx: AppContext, { base, args }: Request): Api.GameAnalysi
   const openings = importInfo(ctx.lichess, 'openings') ? ctx.lichess : null
   const book = openings ? bookLength(openings, keys) : 0
   const evaluations = positions.map((p) => (p.terminal ? [] : evaluationsOf(ctx.db, ctx.lichess, p.fenKey)))
+  const division = divide(positions.map((p) => p.fen))
   return {
     '@id': `${self}/analysis`,
     game: self,
     analysed_at: seconds(row.analysed_at)!,
     complete,
     opening: (openings && openingName(openings, keys.slice(0, book + 1))) ?? undefined,
+    phases: { middlegame: opt(division.middle), endgame: opt(division.end) },
     positions: positions.map((p, i) => {
       const tb = inTablebase(p.fen) ? readTablebase(ctx.db, p.fen) : null
       const next = positions[i + 1]
       const score = p.moveUci && next ? moveScore(evaluations[i], p.moveUci, { terminal: next.terminal, evaluations: evaluations[i + 1] }) : null
       return {
         ply: p.ply,
+        phase: phaseAt(p.ply, division),
         fen: p.fen,
         side_to_move: p.sideToMove,
         legal_moves: p.legalMoves,
         material: materialOf(p.fen),
         terminal: p.terminal ?? undefined,
-        move: p.moveSan && p.moveUci ? { san: p.moveSan, uci: p.moveUci, score: score ?? undefined } : undefined,
+        move: p.moveSan && p.moveUci ? { san: p.moveSan, uci: p.moveUci, score: score ? scored(score, wantsWin(args)) : undefined } : undefined,
         in_book: openings !== null && book > 0 && p.ply <= book,
-        evaluations: evaluations[i].map(evaluation(p.fen)),
+        evaluations: evaluations[i].map(evaluation(p.fen, wantsWin(args))),
         tablebase: tb ? tablebaseResult(tb) : undefined
       }
     })
   }
+}
+
+/** Every analysed game of a player, oldest analysis first, so a client can carry on with `analysed_after`. */
+function playerAnalyses(ctx: AppContext, { base, args }: Request): ByteStream {
+  const filter = gameFilter(ctx, args)
+  const ids = ctx.db.prepare(`SELECT g.id FROM player_games pg JOIN games g ON g.id = pg.game_id
+    WHERE ${filter.where} AND g.analysed_at IS NOT NULL ORDER BY g.analysed_at, g.id LIMIT $limit`)
+    .all({ ...filter.params, limit: args.limit ? Number(args.limit) : -1 }).map((r) => String(r.id))
+  return new ByteStream({ 'Content-Type': 'application/x-ndjson; charset=utf-8' }, async function* () {
+    for (const id of ids) {
+      let line: Api.GameAnalysisLine
+      try {
+        line = { id, ...gameAnalysis(ctx, { base, args: { id, win_chance: args.win_chance } }) }
+      } catch (error) {
+        if (error instanceof HttpError) continue // deleted while this was being sent
+        throw error
+      }
+      yield JSON.stringify(line) + '\n'
+      await new Promise((resolve) => setImmediate(resolve))
+    }
+  })
 }
 
 // ---------- Lichess data ----------
@@ -736,14 +703,33 @@ function status(ctx: AppContext): Api.Status {
 // ---------- All endpoints ----------
 
 export const handlers: Record<EndpointId, Handler> = {
+  ...chesscomHandlers,
+  ...gameHandlers,
+  ...statsHandlers,
   'players/sync': (ctx, { base, args }) =>
-    startJob(ctx, base, 'sync', { site: args.site as Site, username: args.username, since: args.since, full: args.full === 'true' || undefined }),
+    startJob(ctx, { base, args }, 'sync', { site: args.site as Site, username: args.username, since: args.since, full: args.full === 'true' || undefined }),
   'players/list': (ctx, { base, args }): Api.PlayerList => ({
     players: ctx.db.prepare('SELECT * FROM players WHERE (?1 IS NULL OR site = ?1) ORDER BY username, site').all(args.site ?? null).map((r) => player(ctx, base, r))
   }),
   'players/profile': (ctx, { base, args }) => player(ctx, base, playerRow(ctx, args.site as Site, args.username)),
   'players/stats': (ctx, { args }): Api.PlayerStats => JSON.parse(String(playerRow(ctx, args.site as Site, args.username).stats_json)),
   'players/delete': removePlayer,
+
+  'players/group-sync': (ctx, { base, args }) => {
+    const type = args.type as GroupType
+    return startJob(ctx, { base, args }, 'sync', { group_type: type, group_id: groupId(type, args.id), members: type === 'club' ? args.members as GroupSyncOptions['members'] : undefined, limit: Number(args.limit), since: args.since })
+  },
+  'players/groups': (ctx, { base, args }): Api.GroupList => ({
+    groups: ctx.db.prepare('SELECT * FROM player_groups WHERE (?1 IS NULL OR type = ?1) ORDER BY type, name').all(args.type ?? null).map((r) => presentGroup(ctx, base, r))
+  }),
+  'players/group': (ctx, { base, args }) => presentGroup(ctx, base, groupRow(ctx, args.type as GroupType, groupId(args.type as GroupType, args.id)), { args }),
+  'players/group-delete': (ctx, { args }): Api.DeletedGroup => {
+    const type = args.type as GroupType
+    const id = groupId(type, args.id)
+    groupRow(ctx, type, id)
+    ctx.db.prepare('DELETE FROM player_groups WHERE type = ? AND id = ?').run(type, id)
+    return { type, id }
+  },
 
   'games/list': listGames,
   'games/export': exportGames,
@@ -752,17 +738,35 @@ export const handlers: Record<EndpointId, Handler> = {
   'games/game': game,
   'games/pgn': (ctx, { args }) => new Reply(200, String(gameRow(ctx, args.id).pgn), { 'Content-Type': 'application/x-chess-pgn; charset=utf-8' }),
 
+  'events/sync': (ctx, { base, args }) => {
+    checkEventId(args.type as EventType, args.id)
+    return startJob(ctx, { base, args }, 'sync', { event_type: args.type as EventType, event_id: args.id, full: args.full === 'true' || undefined })
+  },
+  'events/list': (ctx, { base, args }): Api.EventList => ({
+    events: ctx.db.prepare(`SELECT * FROM events WHERE (?1 IS NULL OR type = ?1)
+      ORDER BY json_extract(info_json, '$.start_time') DESC NULLS LAST, name`).all(args.type ?? null).map((r) => presentEvent(ctx, base, r, false))
+  }),
+  'events/event': (ctx, { base, args }) => presentEvent(ctx, base, eventRow(ctx, args.type as EventType, args.id), true),
+  'events/games': eventGames,
+  'events/delete': removeEvent,
+
   'analysis/start-player': (ctx, { base, args }) => {
     const site = args.site as Site
     if (playerRow(ctx, site, args.username).synced_at === null) throw new HttpError(409, `"${args.username}" is still being downloaded for the first time.`)
-    return startJob(ctx, base, 'analysis', { site, username: args.username, time_class: args.time_class, limit: Number(args.limit) })
+    return startJob(ctx, { base, args }, 'analysis', { site, username: args.username, time_class: args.time_class, limit: Number(args.limit), nodes: deeper(args) })
   },
   'analysis/start-game': (ctx, { base, args }) => {
     const g = gameRow(ctx, args.id)
     if (g.rules !== 'chess' || g.ply_count === 0) throw new HttpError(409, 'Only standard chess games with moves can be analysed.')
-    return startJob(ctx, base, 'analysis', { game_id: args.id })
+    return startJob(ctx, { base, args }, 'analysis', { game_id: args.id, nodes: deeper(args) })
+  },
+  'analysis/start-event': (ctx, { base, args }) => {
+    const type = args.type as EventType
+    if (eventRow(ctx, type, args.id).synced_at === null) throw new HttpError(409, `This ${EVENT_NAME[type]} is still being downloaded for the first time.`)
+    return startJob(ctx, { base, args }, 'analysis', { event_type: type, event_id: args.id, limit: Number(args.limit), nodes: deeper(args) })
   },
   'analysis/game': gameAnalysis,
+  'analysis/player-analyses': playerAnalyses,
   'analysis/position': evaluatePosition,
   'analysis/move': evaluateMove,
   'analysis/start-batch': startBatch,
@@ -797,9 +801,9 @@ export const handlers: Record<EndpointId, Handler> = {
   'jobs/list': (ctx, { base, args }): Api.JobList => ({
     jobs: listJobs(ctx.db, { username: args.username, status: args.status, limit: Number(args.limit) }).map((j) => presentJob(base, j))
   }),
-  'jobs/job': (ctx, { base, args }) => presentJob(base, jobOr404(getJob(ctx.db, Number(args.id)), args.id)),
+  'jobs/job': (ctx, { base, args }) => presentJob(base, jobOr404(getJob(ctx.db, Number(args.id)), args.id), ctx.db),
   'jobs/events': followJob,
-  'jobs/cancel': (ctx, { base, args }) => presentJob(base, jobOr404(cancelJob(ctx.db, Number(args.id)), args.id)),
+  'jobs/cancel': (ctx, { base, args }) => presentJob(base, jobOr404(cancelJob(ctx.db, Number(args.id)), args.id), ctx.db),
   'jobs/status': status,
   'jobs/openapi': (ctx, { base }): Api.OpenApi => {
     if (!ctx.openapi) throw new HttpError(503, 'docs/public/openapi.json is missing. Run `npm run openapi`.')

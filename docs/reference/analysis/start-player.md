@@ -2,7 +2,7 @@
 
 Analyse the most recent games.
 
-Takes the player’s most recent standard games (optionally of one time class) and evaluates the ones not analysed yet, newest first. Positions Lichess already evaluated are skipped. Each other position gets one Stockfish search. See [evaluations](/guide/evaluations).
+Takes the player’s most recent standard games (optionally of one time class) and evaluates the ones not analysed yet, newest first. Positions Lichess already evaluated are skipped. Each other position gets one Stockfish search. With `nodes` above the usual 50,000, the recent games are searched again at that budget, analysed or not, except positions already known that deep. See [evaluations](/guide/evaluations#deeper-searches).
 
 <Endpoint id="analysis/start-player" />
 

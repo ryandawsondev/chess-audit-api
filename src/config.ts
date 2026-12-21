@@ -6,7 +6,7 @@ if (existsSync('.env')) process.loadEnvFile('.env')
 
 const env = (name: string) => process.env[name]?.trim() || undefined
 
-export const VERSION = '0.3.0'
+export const VERSION = '0.4.0'
 export const HOST = env('HOST') ?? '127.0.0.1'
 export const PORT = Number(env('PORT') ?? 3200)
 export const DB_PATH = env('DB_PATH') ?? 'data/chess-audit-api.db'
@@ -43,6 +43,11 @@ export function maiaCommand(): { command: string; args: string[] } | null {
   if (!python || !models || !existsSync(python) || !existsSync(models)) return null
   return { command: python, args: ['-I', fileURLToPath(new URL('./engine/maia2_server.py', import.meta.url)), models] }
 }
+
+/** Hosts a job's callback may go to, comma separated. Default: this computer. */
+export const CALLBACK_HOSTS = (env('CALLBACK_HOSTS') ?? 'localhost,127.0.0.1,[::1]').split(',').map((s) => s.trim()).filter(Boolean)
+/** Signs each callback's body with HMAC-SHA256, so the receiver can tell it came from here. */
+export const CALLBACK_SECRET = env('CALLBACK_SECRET')
 
 /** Require an API key on every request. Needed to listen on anything but this computer. */
 export const REQUIRE_API_KEY = env('REQUIRE_API_KEY') === 'true'

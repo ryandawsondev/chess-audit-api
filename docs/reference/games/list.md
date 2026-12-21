@@ -2,7 +2,7 @@
 
 A player’s games, newest first.
 
-Pages of up to 200 games, newest first. Follow the `next` link for the next page. Leave it out of your own code: its `cursor` keeps the place even when several games ended in the same second. With `fen`, only games that reached that position, by any move order, each with the half-move it was first reached at.
+Pages of up to 200 games, newest first. Follow the `next` link for the next page. Leave it out of your own code: its `cursor` keeps the place even when several games ended in the same second. With `fen`, only games that reached that position, by any move order, each with the half-move it was first reached at. To pick up only what is new since you last looked, keep the time you asked and give it as `updated_after` (games stored, changed or analysed since) or `analysed_after` next time.
 
 <Endpoint id="games/list" />
 
@@ -24,6 +24,7 @@ A `games` array of game summaries, and `next` unless this is the last page. A su
       "start_time": 1793687214,
       "end_time": 1797778080,
       "time_control": "1/604800",
+      "seconds_per_move": 604800,
       "time_class": "daily",
       "rules": "chess",
       "rated": true,

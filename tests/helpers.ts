@@ -37,11 +37,39 @@ export async function withApi(run: (get: Get, ctx: AppContext, port: number) => 
     await run(async (path, init) => {
       const res = await fetch(path.startsWith('http') ? path : `http://127.0.0.1:${port}${path}`, init)
       const text = await res.text()
-      return { status: res.status, headers: res.headers, text, body: text && res.headers.get('content-type')?.includes('json') ? JSON.parse(text) : text }
+      return { status: res.status, headers: res.headers, text, body: text && /application\/json/.test(res.headers.get('content-type') ?? '') ? JSON.parse(text) : text }
     }, ctx, port)
   } finally {
     server.closeAllConnections()
     server.close()
     db.close()
+  }
+}
+
+/** A stand-in for Chess.com's PubAPI. `reply` gets the path and the server's own address, and returns the body, or undefined for a 404. */
+export async function withFakeChesscom(reply: (path: string, base: string) => unknown, run: (base: string, asked: string[]) => Promise<void>) {
+  const { createServer } = await import('node:http')
+  const asked: string[] = []
+  const server = createServer((req, res) => {
+    asked.push(req.url!)
+    const body = reply(req.url!, `http://127.0.0.1:${(server.address() as AddressInfo).port}`)
+    res.writeHead(body === undefined ? 404 : 200, { 'Content-Type': 'application/json' }).end(JSON.stringify(body ?? { message: 'not found' }))
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  try {
+    await run(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, asked)
+  } finally {
+    server.closeAllConnections()
+    server.close()
+  }
+}
+
+/** A finished Chess.com game, as archives, tournament groups and match boards give it. */
+export function chesscomGame(id: string, white: string, black: string, endTime: number, extra: Partial<FinishedGame> = {}): FinishedGame {
+  return {
+    white: { username: white, rating: 1200, result: 'win', '@id': '' },
+    black: { username: black, rating: 1200, result: 'checkmated', '@id': '' },
+    url: `https://www.chess.com/game/live/${id}`, fen: '', pgn: MATE, end_time: endTime,
+    time_control: '180', time_class: 'blitz', rules: 'chess', ...extra
   }
 }

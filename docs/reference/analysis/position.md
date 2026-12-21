@@ -2,7 +2,7 @@
 
 Evaluations of any position.
 
-Any legal position, from a game or not. If no stored search ranked two moves, Stockfish searches it now, which takes under a second, and keeps the result.
+Any legal position, from a game or not. If no stored search ranked two moves, Stockfish searches it now, which takes under a second, and keeps the result. With `nodes`, the search must be at least that deep: see [deeper searches](/guide/evaluations#deeper-searches). With `source=stockfish`, our own search at that budget runs even when Lichess has a deeper one.
 
 <Endpoint id="analysis/position" />
 

@@ -49,27 +49,44 @@ export function lichessEvaluations(lichess: Db | null, fenKey: string): Evaluati
   return [deepest, make(e.two.depth, e.two.knodes, [{ cp: best.cp, mate: best.mate, pv: [best.uci] }, secondLine])]
 }
 
+const ours = (r: Record<string, unknown>): Evaluation =>
+  ({ source: 'stockfish', engine: String(r.engine), depth: Number(r.depth), nodes: Number(r.nodes), lines: JSON.parse(String(r.lines_json)) })
+
+/** Our search at the usual node budget. */
 export function stockfishEvaluation(db: Db, fenKey: string): Evaluation | null {
   const r = db.prepare('SELECT engine, nodes, depth, lines_json FROM evals WHERE fen_key = ?').get(fenKey)
-  if (!r) return null
-  return { source: 'stockfish', engine: String(r.engine), depth: Number(r.depth), nodes: Number(r.nodes), lines: JSON.parse(String(r.lines_json)) }
+  return r ? ours(r) : null
 }
 
-/** Preferred first: Lichess's searches are usually far deeper than ours. */
+/** Every search of ours, deepest first. */
+export function stockfishEvaluations(db: Db, fenKey: string): Evaluation[] {
+  const deep = db.prepare('SELECT engine, nodes, depth, lines_json FROM deep_evals WHERE fen_key = ? ORDER BY nodes DESC').all(fenKey).map(ours)
+  const usual = stockfishEvaluation(db, fenKey)
+  return usual ? [...deep, usual] : deep
+}
+
+/** Preferred first: Lichess's searches are usually far deeper than ours, and our deeper ones come before the usual one. */
 export function evaluationsOf(db: Db, lichess: Db | null, fenKey: string): Evaluation[] {
-  const ours = stockfishEvaluation(db, fenKey)
-  return [...lichessEvaluations(lichess, fenKey), ...(ours ? [ours] : [])]
+  return [...lichessEvaluations(lichess, fenKey), ...stockfishEvaluations(db, fenKey)]
 }
 
-/** Enough is known when one search ranked two moves, or ours has run (a forced move has only one line). */
-export const isCovered = (evaluations: Evaluation[]) =>
-  evaluations.some((e) => e.source === 'stockfish' || e.lines.length >= 2)
+/**
+ * Enough is known when one search ranked two moves, or ours has run (a forced move has only one line).
+ * With `nodes`, only searches of at least that many nodes count.
+ */
+export const isCovered = (evaluations: Evaluation[], nodes = 0) =>
+  evaluations.some((e) => e.nodes >= nodes && (e.source === 'stockfish' || e.lines.length >= 2))
 
-export function storeEvaluation(db: Db, fenKey: string, engine: string, result: SearchResult): void {
+export function storeEvaluation(db: Db, fenKey: string, engine: string, result: SearchResult, nodes = NODES): void {
   if (!result.lines.length) throw new Error(`Engine returned no lines for ${fenKey}`)
   const lines: Line[] = result.lines.map((l) => ({ cp: l.cp, mate: l.mate, wdl: l.wdl, depth: l.depth, pv: l.pv.slice(0, 12) }))
-  db.prepare('INSERT OR REPLACE INTO evals (fen_key, engine, nodes, depth, lines_json, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(fenKey, engine, NODES, result.depth, JSON.stringify(lines), Date.now())
+  if (nodes === NODES) {
+    db.prepare('INSERT OR REPLACE INTO evals (fen_key, engine, nodes, depth, lines_json, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(fenKey, engine, NODES, result.depth, JSON.stringify(lines), Date.now())
+  } else {
+    db.prepare('INSERT OR REPLACE INTO deep_evals (fen_key, nodes, engine, depth, lines_json, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(fenKey, nodes, engine, result.depth, JSON.stringify(lines), Date.now())
+  }
 }
 
 /** The score of one move, for the side that played it. */

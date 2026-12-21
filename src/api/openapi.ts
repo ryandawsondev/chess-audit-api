@@ -102,6 +102,7 @@ function content(e: Endpoint): Schema {
   if (e.format === 'PGN') return { 'application/x-chess-pgn': { schema: { type: 'string' } } }
   if (e.format === 'PGN or CSV') return { 'application/x-chess-pgn': { schema: { type: 'string' } }, 'text/csv': { schema: { type: 'string' } } }
   if (e.format === 'Event stream') return { 'text/event-stream': { schema: { type: 'string', description: `Events named \`job\`, each with a ${e.response} as JSON, and \`ping\` to keep the connection open. The stream ends when the job finishes.` } } }
+  if (e.format === 'NDJSON') return { 'application/x-ndjson': { schema: { type: 'string', description: `One ${e.response} as JSON on each line.` } } }
   return { 'application/json': { schema: ref(e.response) } }
 }
 

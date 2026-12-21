@@ -62,6 +62,71 @@ Chess.com asks every program that uses its API for contact details, and may bloc
     intro: 'Removes the player, the games no other downloaded player took part in, and the player’s finished jobs. Evaluations stay, since they belong to positions and other games can share them. Refused with a `409` while one of the player’s jobs is queued or running: cancel it first.',
     response: { lead: 'What was removed.', example: `{ "site": "chesscom", "username": "erik", "games_deleted": 33 }` }
   },
+  'players/events': {
+    intro: 'Read from Chess.com when asked, for any player, downloaded or not. Each club, tournament and match comes with its address in this API, to [download its members](./group-sync) or [download the event](../events/sync), and whether that has been done. Chess.com only: Lichess doesn’t publish these for other players.',
+    response: {
+      lead: 'The player’s `clubs`, `tournaments` and `matches`, each in progress first, then registered, then finished. Answers are kept for 10 minutes.',
+      example: `{
+  "username": "erik",
+  "clubs": [
+    { "@id": "http://127.0.0.1:3200/group/club/chess-com-developer-community", "id": "chess-com-developer-community", "name": "Chess.com Developer Community", "url": "https://www.chess.com/club/chess-com-developer-community", "joined": 1482418221, "last_activity": 1797711212, "downloaded": false }
+  ],
+  "tournaments": [
+    { "@id": "http://127.0.0.1:3200/event/tournament/-33rd-chesscom-quick-knockouts-1401-1600", "id": "-33rd-chesscom-quick-knockouts-1401-1600", "url": "https://www.chess.com/tournament/-33rd-chesscom-quick-knockouts-1401-1600", "state": "finished", "status": "eliminated", "wins": 2, "losses": 1, "draws": 0, "placement": 4, "total_players": 16, "downloaded": false }
+  ],
+  "matches": [
+    { "@id": "http://127.0.0.1:3200/event/match/12803", "type": "match", "id": "12803", "name": "Friendly 960 Match", "url": "https://www.chess.com/club/matches/12803", "state": "finished", "club": "team-a", "board": 3, "played_as_white": "win", "played_as_black": "agreed", "downloaded": true }
+  ],
+  "fetched_at": 1797797524
+}`
+    }
+  },
+  'players/group-sync': {
+    intro: 'Reads the member list of a Chess.com club, or the players who give a country on their profile, then queues a [download](./sync) for each of the first `limit`, most active first. Each player gets their own job, as if you had asked for them one by one: players already being downloaded are left to their job, and players downloaded before only fetch what is new.',
+    response: { lead: JOB, example: jobExample('sync', '{ "group_id": "chess-com-developer-community", "group_type": "club", "limit": 100, "members": "all" }') },
+    more: `## Finding the ID
+
+| Type | ID |
+| --- | --- |
+| \`club\` | The last part of the club’s address: \`chess-com-developer-community\` for \`chess.com/club/chess-com-developer-community\` |
+| \`country\` | The two-letter code, such as \`GB\`. Chess.com also uses a few of its own, such as \`XE\` for England |
+
+## When it's done
+
+The job's \`result\` has \`members\` (the whole list), \`players_queued\` and \`players_already_queued\`. Follow the players’ own jobs in the [list of jobs](../jobs/list). Large countries have many thousands of players, and Chess.com may shorten the list.`
+  },
+  'players/groups': {
+    response: { lead: 'A `groups` array of clubs and countries, without their members. See [club or country](./group) for the fields.' }
+  },
+  'players/group': {
+    intro: 'The member list is as it was when [read](./group-sync). Members are shown whether or not they have been downloaded, so you can see who is left.',
+    response: {
+      example: `{
+  "@id": "http://127.0.0.1:3200/group/club/chess-com-developer-community",
+  "type": "club",
+  "id": "chess-com-developer-community",
+  "name": "Chess.com Developer Community",
+  "url": "https://www.chess.com/club/chess-com-developer-community",
+  "members_count": 2,
+  "downloaded": 1,
+  "synced_at": 1797797524,
+  "club_id": 57796,
+  "country": "US",
+  "average_daily_rating": 1376,
+  "created": 1482418221,
+  "last_activity": 1797711212,
+  "visibility": "public",
+  "members": [
+    { "username": "erik", "activity": "weekly", "joined": 1482418221, "player": "http://127.0.0.1:3200/player/chesscom/erik", "games": 33 },
+    { "username": "bob", "activity": "all_time", "joined": 1501234567 }
+  ]
+}`
+    }
+  },
+  'players/group-delete': {
+    intro: 'Only the member list is removed. The players and their games stay: delete them one by one if you want them gone.',
+    response: { example: `{ "type": "club", "id": "chess-com-developer-community" }` }
+  },
   'players/profile': {
     intro: 'Only for players you have [downloaded](./sync).',
     response: {
@@ -99,7 +164,7 @@ Chess.com asks every program that uses its API for contact details, and may bloc
     response: { lead: 'Exactly what the site gave at the last download. For Chess.com, its [player stats](https://www.chess.com/news/view/published-data-api#pubapi-endpoint-games-stats): current, best and record for each kind of game. For Lichess, the profile’s `perfs` (rating, deviation and games for each speed) and `count` (games by result).' }
   },
   'games/list': {
-    intro: 'Pages of up to 200 games, newest first. Follow the `next` link for the next page. Leave it out of your own code: its `cursor` keeps the place even when several games ended in the same second. With `fen`, only games that reached that position, by any move order, each with the half-move it was first reached at.',
+    intro: 'Pages of up to 200 games, newest first. Follow the `next` link for the next page. Leave it out of your own code: its `cursor` keeps the place even when several games ended in the same second. With `fen`, only games that reached that position, by any move order, each with the half-move it was first reached at. To pick up only what is new since you last looked, keep the time you asked and give it as `updated_after` (games stored, changed or analysed since) or `analysed_after` next time.',
     response: {
       lead: 'A `games` array of game summaries, and `next` unless this is the last page. A summary is a [game](./game) without `moves`, `initial_fen`, `final_fen`, `tournament` and `match`.',
       example: `{
@@ -115,6 +180,7 @@ Chess.com asks every program that uses its API for contact details, and may bloc
       "start_time": 1793687214,
       "end_time": 1797778080,
       "time_control": "1/604800",
+      "seconds_per_move": 604800,
       "time_class": "daily",
       "rules": "chess",
       "rated": true,
@@ -173,6 +239,76 @@ Chess.com asks every program that uses its API for contact details, and may bloc
     },
     more: `A game that passes through the position twice counts once, with the move played the first time.`
   },
+  'games/current': {
+    intro: 'Daily games still being played, read from Chess.com when asked, for any player, downloaded or not. They are not stored: a game is stored when it ends and the player is downloaded again. Evaluate the current position with [evaluate a position](../analysis/position). Chess.com only.',
+    response: {
+      lead: 'The player’s `games`, most recently active first. Answers are kept for a minute.',
+      example: `{
+  "username": "erik",
+  "games": [
+    {
+      "url": "https://www.chess.com/game/daily/1056023721",
+      "white": "erik",
+      "black": "crkanoff",
+      "colour": "white",
+      "to_move": true,
+      "fen": "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+      "moves": ["e4", "e5"],
+      "move_by": 1797884400,
+      "start_time": 1797711600,
+      "last_activity": 1797798000,
+      "time_control": "1/259200",
+      "time_class": "daily",
+      "rules": "chess",
+      "rated": true
+    }
+  ],
+  "fetched_at": 1797798010
+}`
+    }
+  },
+  'games/tree': {
+    intro: 'Like [moves from a position](./moves), several moves deep: every move played from the position in the player’s games, the moves played after each, and so on to `depth` half-moves. Both sides’ moves are in the tree, and every count is the player’s result. A game that passes through the position twice counts from the first time. Use `colour` to see the player’s white and black games apart.',
+    response: {
+      example: `{
+  "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+  "depth": 2,
+  "games": 30, "wins": 14, "draws": 4, "losses": 12,
+  "moves": [
+    {
+      "uci": "e2e4", "san": "e4", "games": 18, "wins": 9, "draws": 2, "losses": 7,
+      "moves": [
+        { "uci": "c7c5", "san": "c5", "games": 8, "wins": 3, "draws": 1, "losses": 4, "moves": [] },
+        { "uci": "e7e5", "san": "e5", "games": 6, "wins": 4, "draws": 1, "losses": 1, "moves": [] }
+      ]
+    }
+  ]
+}`
+    }
+  },
+  'games/clock': {
+    intro: 'Every move of the player’s live games that has a clock time, for the player and, apart, for their opponents in the same games. Time spent is worked out from consecutive clock readings, as in the [game](./game). Daily games have no clock and are left out.',
+    response: {
+      lead: 'For each of `player` and `opponent`: a spread of the time spent (`moves`, `mean_ms`, `median_ms`, `p10_ms`, `p90_ms`), the same by phase (divided as in the [game analysis](../analysis/game)), and by the share of the starting time left before the move: under 10%, 10 to 25%, 25 to 50%, 50 to 75% and 75% or more. The last band includes clocks above the starting time, from increments.',
+      example: `{
+  "games": 120,
+  "player": {
+    "moves": 4200, "mean_ms": 4100, "median_ms": 2300, "p10_ms": 400, "p90_ms": 9800,
+    "by_phase": { "opening": { "moves": 1400, "mean_ms": 2100, "median_ms": 1200, "p10_ms": 300, "p90_ms": 5100 }, "middlegame": { "moves": 2000 }, "endgame": { "moves": 800 } },
+    "by_time_left": [{ "from_percent": 0, "to_percent": 10, "moves": 300, "mean_ms": 900, "median_ms": 700, "p10_ms": 200, "p90_ms": 1800 }]
+  },
+  "opponent": { "moves": 4180 }
+}`
+    }
+  },
+  'games/opponents': {
+    intro: 'Everyone the player has played in the stored games, with the player’s results against them. `player` links to the opponent if they are downloaded too.',
+    response: { example: `{ "opponents": [{ "username": "alice", "player": "http://127.0.0.1:3200/player/chesscom/alice", "games": 12, "wins": 5, "draws": 2, "losses": 5, "rating": 1520, "mean_rating": 1488, "last_played": 1797797524 }] }` }
+  },
+  'games/head-to-head': {
+    intro: 'The player’s stored games against one opponent, counted overall, by colour and by time class, with the most recent games. The opponent needn’t be downloaded.',
+    response: { lead: 'Results are the first player’s. `recent` are [game summaries](./list), newest first.' }
+  },
   'games/game': {
     intro: 'The ID is the `id` from the [list of games](./list).',
     response: {
@@ -184,7 +320,9 @@ Chess.com asks every program that uses its API for contact details, and may bloc
         ['accuracies', 'object, optional', 'Chess.com’s own accuracy figures, where it had worked them out. This API adds none of its own'],
         ['start_time', 'timestamp, optional', 'Daily and correspondence games only'],
         ['end_time', 'timestamp', 'When the game ended'],
-        ['time_control', 'string', 'Such as `180+2`, or `1/86400` for daily'],
+        ['time_control', 'string', 'As the site writes it: such as `180+2`, or `1/86400` for daily'],
+        ['clock', 'object, optional', 'Live games: `initial` and `increment`, in seconds'],
+        ['seconds_per_move', 'integer, optional', 'Daily games: seconds allowed a move'],
         ['time_class', 'string', '`daily`, `classical`, `rapid`, `blitz` or `bullet`. Lichess’s ultraBullet counts as bullet, and its correspondence as daily'],
         ['rules', 'string', '`chess`, or a variant such as `chess960`. Only `chess` games can be analysed'],
         ['rated', 'boolean, optional', 'Whether the game was rated'],
@@ -202,8 +340,85 @@ Chess.com asks every program that uses its API for contact details, and may bloc
   'games/pgn': {
     response: { lead: 'The game exactly as the site sent it, with clock comments, as `application/x-chess-pgn`.' }
   },
+  'events/sync': {
+    intro: 'Downloads a Chess.com tournament or team match: its details, its standings or teams, and every finished game in it. The players themselves are not downloaded, only their games in this event. A game also in a downloaded player’s archive is stored once. Run it again while the event is on to pick up new games. A finished event is not downloaded again unless `full=true`.',
+    response: { lead: JOB, example: jobExample('sync', '{ "event_id": "-33rd-chesscom-quick-knockouts-1401-1600", "event_type": "tournament" }') },
+    more: `## Finding the ID
+
+| Type | Chess.com page | ID |
+| --- | --- | --- |
+| \`tournament\` | \`chess.com/tournament/live/titled-tuesday-blitz-3727958\` | \`titled-tuesday-blitz-3727958\`, the last part of the address |
+| \`match\` | \`chess.com/club/matches/12803\` | \`12803\` |
+| \`live-match\` | \`chess.com/club/matches/live/5833\` | \`5833\` |
+
+## How it is downloaded
+
+One request for the event, then one for each round and each group (tournaments) or each board (team matches), one at a time. Games still being played are left out until they finish.
+
+## When it's done
+
+The job's \`result\` has \`pages_fetched\` and \`games_stored\`. The [event](./event) then has a \`synced_at\` time.`
+  },
+  'events/list': {
+    response: { lead: 'An `events` array of events without their standings and teams, most recently started first. See the [event](./event) for the fields.' }
+  },
+  'events/event': {
+    intro: 'Only for events you have [downloaded](./sync). Standings and teams are as Chess.com gave them at the last download.',
+    response: {
+      rows: [
+        ['@id', 'URL', 'This event in the API'],
+        ['type', 'string', '`tournament`, `match` or `live-match`'],
+        ['id', 'string', 'Chess.com’s ID'],
+        ['name', 'string', 'Name'],
+        ['url', 'URL', 'Event page on Chess.com'],
+        ['status', 'string', 'As Chess.com gives it, such as `registration`, `in_progress` or `finished`'],
+        ['time_class, time_control, rules', 'string, optional', 'The event’s settings'],
+        ['rated', 'boolean, optional', 'Tournaments only'],
+        ['start_time, end_time', 'timestamp, optional', 'When it started and finished'],
+        ['synced_at', 'timestamp, optional', 'When the last download finished'],
+        ['games, analysed', 'integer', 'Finished games stored, and how many of them are analysed'],
+        ['players', 'array, optional', 'Tournaments: every registered player and their `status`, such as `winner` or `eliminated`'],
+        ['rounds', 'array, optional', 'Tournaments: each round’s groups, with each player’s `points`, `tie_break` and whether they are `advancing`'],
+        ['boards', 'integer, optional', 'Team matches: how many boards'],
+        ['teams', 'array, optional', 'Team matches: both teams with `score` and `result`, and each player’s `rating` and results as white and as black (Chess.com’s result codes)']
+      ],
+      example: `{
+  "@id": "http://127.0.0.1:3200/event/match/12803",
+  "type": "match",
+  "id": "12803",
+  "name": "Friendly 960 Match",
+  "url": "https://www.chess.com/club/matches/12803",
+  "status": "finished",
+  "time_class": "daily",
+  "time_control": "1/259200",
+  "rules": "chess960",
+  "start_time": 1356127200,
+  "end_time": 1363026498,
+  "synced_at": 1797797524,
+  "games": 24,
+  "analysed": 0,
+  "boards": 12,
+  "teams": [
+    { "name": "Team A", "url": "https://www.chess.com/club/team-a", "score": 13.5, "result": "win", "players": [{ "username": "erik", "played_as_white": "win", "played_as_black": "agreed" }] },
+    { "name": "Team B", "url": "https://www.chess.com/club/team-b", "score": 10.5, "result": "lose", "players": [{ "username": "bob", "played_as_white": "agreed", "played_as_black": "checkmated" }] }
+  ]
+}`
+    }
+  },
+  'events/games': {
+    intro: 'Pages of up to 200 games, oldest first. Follow the `next` link for the next page.',
+    response: { lead: 'A `games` array of [game summaries](../games/list), each with `round` and `group` (tournaments) or `board` (team matches), and `next` unless this is the last page.' }
+  },
+  'events/delete': {
+    intro: 'Removes the event, the games no downloaded player or other event has, and the event’s finished jobs. Refused with a `409` while one of its jobs is queued or running.',
+    response: { lead: 'What was removed.', example: `{ "type": "match", "id": "12803", "games_deleted": 24 }` }
+  },
+  'analysis/start-event': {
+    intro: 'Like [analysing a player’s games](./start-player), for the standard games of a [downloaded event](../events/sync): its most recent games, newest first, skipping the ones already analysed.',
+    response: { lead: JOB, example: jobExample('analysis', '{ "event_id": "12803", "event_type": "match", "limit": 100 }') }
+  },
   'analysis/start-player': {
-    intro: 'Takes the player’s most recent standard games (optionally of one time class) and evaluates the ones not analysed yet, newest first. Positions Lichess already evaluated are skipped. Each other position gets one Stockfish search. See [evaluations](/guide/evaluations).',
+    intro: 'Takes the player’s most recent standard games (optionally of one time class) and evaluates the ones not analysed yet, newest first. Positions Lichess already evaluated are skipped. Each other position gets one Stockfish search. With `nodes` above the usual 50,000, the recent games are searched again at that budget, analysed or not, except positions already known that deep. See [evaluations](/guide/evaluations#deeper-searches).',
     response: { lead: JOB, example: jobExample('analysis', '{ "limit": 100, "site": "chesscom", "username": "erik" }') },
     more: `## How long it takes
 
@@ -214,17 +429,18 @@ On a 16-thread laptop, 10 recent games took about a minute: 679 positions search
 The job's \`result\` has \`games_analysed\`, \`games_failed\` (games still missing an evaluation, usually because the job was stopped), \`positions_searched\` and \`tablebase_failed\` (endgame positions Lichess didn't answer; the analysis stands without them).`
   },
   'analysis/start-game': {
-    intro: 'Only standard chess games with at least one move. A game that is already analysed finishes at once.',
+    intro: 'Only standard chess games with at least one move. A game that is already analysed finishes at once, unless `nodes` asks for [deeper searches](/guide/evaluations#deeper-searches) than it has: then each position not yet known that deep is searched again. Use it to check positions before showing them.',
     response: { lead: JOB, example: jobExample('analysis', '{ "game_id": "8fd45e96-d74f-11f1-aff3-2bec8d01000b" }') }
   },
   'analysis/game': {
-    intro: 'Every position of the game with every evaluation known for it. Nothing here judges the moves: there are no labels, accuracy scores or win chances. What to make of the numbers is left to you.',
+    intro: 'Every position of the game with every evaluation known for it. Nothing here judges the moves: there are no labels or accuracy scores, and win chances only if asked for with `win_chance=true` (see [win chance](/guide/evaluations#win-chance)). What to make of the numbers is left to you.',
     response: {
       rows: [
         ['game', 'URL', 'The [game](../games/game)'],
         ['analysed_at', 'timestamp', 'When the analysis finished'],
         ['complete', 'boolean', 'False if a move couldn’t be read, so the positions stop early. Rare'],
         ['opening', 'object, optional', 'The last named [Lichess opening](/guide/lichess-data#openings) the game passed through, as `eco` and `name`'],
+        ['phases', 'object', 'The ply where the `middlegame` and the `endgame` start, divided as Lichess divides games. Either is missing if the game never got there. See below'],
         ['positions', 'array', 'One per position, the start first. See below']
       ]
     },
@@ -233,6 +449,7 @@ The job's \`result\` has \`games_analysed\`, \`games_failed\` (games still missi
 | Field | Type | Description |
 | --- | --- | --- |
 | \`ply\` | integer | Half-moves played before it. 0 is the start |
+| \`phase\` | string | \`opening\`, \`middlegame\` or \`endgame\` |
 | \`fen\` | string | The position |
 | \`side_to_move\` | string | \`white\` or \`black\` |
 | \`legal_moves\` | integer | 1 means the move was forced |
@@ -246,6 +463,7 @@ The job's \`result\` has \`games_analysed\`, \`games_failed\` (games still missi
 \`\`\`json
 {
   "ply": 12,
+  "phase": "opening",
   "fen": "rnbq1rk1/1pp1ppbp/p2p1np1/8/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 0 7",
   "side_to_move": "white",
   "legal_moves": 38,
@@ -275,8 +493,40 @@ The job's \`result\` has \`games_analysed\`, \`games_failed\` (games still missi
 
 \`move.score\` is the move's score for the side that played it, so it can be set beside the best line's. It is worked out the same way as in [Evaluate a move](./move#how-the-score-is-found). It is only two numbers next to each other: whether a gap matters is left to you.`
   },
+  'analysis/player-analyses': {
+    intro: 'Every analysed game of the player, as [game analyses](./game) with the game’s `id`, one JSON document per line ([NDJSON](https://github.com/ndjson/ndjson-spec)), sent as they are read, in the order the games were analysed. To copy a player’s analyses and later only the new ones, keep the last `analysed_at` you read and ask again with `analysed_after` set to it. Games analysed in that same second come again, so skip the IDs you have. The usual game filters apply.',
+    response: { lead: 'One `GameAnalysisLine` per line: a [game analysis](./game) with `id`. The body is `application/x-ndjson`, so read it line by line rather than as one JSON document.' },
+    more: `## Reading it
+
+\`\`\`js
+const res = await fetch('http://127.0.0.1:3200/player/chesscom/erik/analyses?analysed_after=1797797524')
+let rest = ''
+for await (const chunk of res.body.pipeThrough(new TextDecoderStream())) {
+  const lines = (rest + chunk).split('\\n')
+  rest = lines.pop()
+  for (const line of lines) if (line) save(JSON.parse(line))
+}
+\`\`\``
+  },
+  'analysis/score-loss': {
+    intro: 'For each move of the player’s most recent analysed games, the centipawns it lost against the best line of the position’s preferred evaluation: the best line’s score minus the move’s [score](/guide/evaluations#a-move-s-score), both for the side moving, never below 0. Scores past ±1000, and forced mates, count as ±1000, so one huge loss can’t outweigh the rest. A move that mates counts as +1000 and one that draws as 0. Forced moves are left out. Moves are counted in buckets for the player and their opponents apart, overall and by phase or time class. No labels: choose your own thresholds from the buckets.',
+    response: {
+      example: `{
+  "edges": [0, 1, 10, 25, 50, 100, 200, 300, 500],
+  "by": "phase",
+  "games": 300,
+  "unscored": 12,
+  "player": {
+    "moves": 10500, "mean_cp": 38.2, "counts": [4100, 1500, 1600, 1200, 900, 600, 250, 150, 200],
+    "groups": { "opening": { "moves": 3000, "mean_cp": 14.1, "counts": [1800, 500, 350, 200, 100, 30, 10, 5, 5] } }
+  },
+  "opponent": { "moves": 10480, "mean_cp": 40.6, "counts": [], "groups": {} }
+}`
+    },
+    more: `\`counts[i]\` is the moves that lost from \`edges[i]\` up to, not including, \`edges[i + 1]\`. The last bucket has everything from the last edge up. With the default edges, the first bucket is exactly 0, the moves the evaluation ranked best or as good.`
+  },
   'analysis/position': {
-    intro: 'Any legal position, from a game or not. If no stored search ranked two moves, Stockfish searches it now, which takes under a second, and keeps the result.',
+    intro: 'Any legal position, from a game or not. If no stored search ranked two moves, Stockfish searches it now, which takes under a second, and keeps the result. With `nodes`, the search must be at least that deep: see [deeper searches](/guide/evaluations#deeper-searches). With `source=stockfish`, our own search at that budget runs even when Lichess has a deeper one.',
     response: {
       rows: [
         ['fen', 'string', 'The position, with move counters'],
@@ -340,6 +590,27 @@ Each position is searched on its own, without the moves that led to it, so the e
     intro: 'Can be read while the job runs: positions not searched yet have an empty `evaluations` list.',
     response: { lead: 'The `job` address, and `positions` in the order they were sent, each like [Evaluate a position](./position)’s reply.' }
   },
+  'analysis/game-human-moves': {
+    intro: 'Asks [Maia-2](/guide/maia) about every position of a standard game, at the rating of the player to move against their opponent’s, and gives the probability of the move played and where it ranked. A rare move is not a bad one: this says how expected it was, not how good. The ratings are the game’s, which are the site’s ratings after the game: Chess.com and Lichess ratings are on different scales, and Maia-2 learned from Lichess games, so give `white_rating` and `black_rating` to ask about others. Answers are kept, so asking again is quick.',
+    response: {
+      example: `{
+  "game": "http://127.0.0.1:3200/game/8fd45e96-d74f-11f1-aff3-2bec8d01000b",
+  "model": "Maia-2 rapid",
+  "ratings": { "white": 1493, "black": 1500 },
+  "positions": [
+    {
+      "ply": 0,
+      "side_to_move": "white",
+      "rating": 1493,
+      "opponent_rating": 1500,
+      "move": { "san": "e4", "uci": "e2e4", "probability": 0.5161, "rank": 1 },
+      "expected_score": 0.5312,
+      "moves": [{ "uci": "e2e4", "san": "e4", "probability": 0.5161 }, { "uci": "d2d4", "san": "d4", "probability": 0.3107 }, { "uci": "c2c4", "san": "c4", "probability": 0.0533 }]
+    }
+  ]
+}`
+    }
+  },
   'analysis/human-moves': {
     intro: 'Probabilities from [Maia-2](https://github.com/CSSLab/maia2), a model trained on Lichess games to predict what people play, not what is best. It needs a little setting up: see [Maia-2](/guide/maia). The first request after a while waits a few seconds for the model to load.',
     response: {
@@ -363,6 +634,69 @@ Each position is searched on its own, without the moves that led to it, so the e
   ]
 }`
     }
+  },
+  'chesscom/titled': {
+    intro: 'Read from Chess.com, which updates the lists once a day. Useful for choosing players to [download](../players/sync).',
+    response: { lead: 'The `title` and its `players`, each with `player`, their address here, if downloaded. Answers are kept for an hour.', example: `{ "title": "GM", "players": [{ "username": "erik", "player": "http://127.0.0.1:3200/player/chesscom/erik" }, { "username": "bob" }], "fetched_at": 1797798010 }` }
+  },
+  'chesscom/leaderboards': {
+    intro: 'The top 50 on each board, as Chess.com ranks them.',
+    response: {
+      lead: 'A `leaderboards` object keyed by board. Each entry has `rank`, `username`, `score` (the rating, or the board’s own score), and `player` if downloaded here; and where Chess.com gives them `name`, `title`, `country`, `wins`, `losses` and `draws`. Answers are kept for an hour.',
+      example: `{
+  "leaderboards": {
+    "live_blitz": [
+      { "username": "erik", "player": "http://127.0.0.1:3200/player/chesscom/erik", "rank": 1, "score": 3300, "title": "GM", "country": "US", "wins": 100, "losses": 10, "draws": 20 }
+    ]
+  },
+  "fetched_at": 1797798010
+}`
+    }
+  },
+  'chesscom/streamers': {
+    response: { lead: 'A `streamers` array. Each has `username`, `url`, `avatar`, `is_live` (live on any platform), the `platforms` they stream on, and `player` if downloaded here. Answers are kept for 5 minutes.' }
+  },
+  'chesscom/puzzle-daily': {
+    intro: 'The solution comes in UCI and SAN, worked out from Chess.com’s PGN. Unlike a [Lichess puzzle](../lichess/puzzle), the solver makes the first move.',
+    response: {
+      rows: [
+        ['title', 'string', 'Chess.com’s title for it'],
+        ['url', 'URL', 'Puzzle page on Chess.com'],
+        ['publish_time', 'timestamp', 'When it was published'],
+        ['fen', 'string', 'The position the solver faces'],
+        ['side_to_move', 'string', '`white` or `black`'],
+        ['moves', 'string[]', 'The solution in UCI notation, the solver’s move first'],
+        ['san', 'string[]', 'The same in SAN'],
+        ['image', 'URL', 'A picture of the position']
+      ],
+      example: `{
+  "title": "A quiet move",
+  "url": "https://www.chess.com/daily-chess-puzzle/2026-12-21",
+  "publish_time": 1797811200,
+  "fen": "6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1",
+  "side_to_move": "white",
+  "moves": ["d1d8"],
+  "san": ["Rd8#"],
+  "image": "https://www.chess.com/dynboard?fen=6k1/5ppp/8/8/8/8/5PPP/3R2K1%20w%20-%20-%200%201&size=2"
+}`
+    }
+  },
+  'chesscom/puzzle-random': {
+    intro: 'A different one each time, as Chess.com picks it. Chess.com may give the same puzzle to requests close together.',
+    response: { lead: 'As the [daily puzzle](./puzzle-daily).' }
+  },
+  'lichess/game-explorer': {
+    intro: 'For each position of a standard game, from the start, the [Lichess explorer](./explorer)’s counts for players in the rating band of the player to move, at the game’s speed: how many games reached the position, which moves were played, and how often the move in this game was. It stops when the band has no games from a position, or when the move played left what the band played. One explorer request per position, kept for a week, so the first time can take a while. Needs `LICHESS_TOKEN`.',
+    response: {
+      lead: 'The positions, and `complete`. If Lichess stops answering part-way, you get the positions so far with `complete: false` and the `error`.'
+    },
+    more: `## Rating bands
+
+The band is the one the player’s rating falls in: \`1600\` is 1600 to 1799, and so on up to \`2500\` and over. A Chess.com rating is on a different scale from a Lichess one (Chess.com blitz ratings are usually lower), so give \`ratings\` to choose the bands yourself. They apply to both sides.`
+  },
+  'lichess/player-puzzles': {
+    intro: 'Lichess puzzles that start from a position the player’s games went through, by any move order: the position the solver faces, after the opponent’s first move. `solver` says, for each game, whether the player or their opponent was the one to move there, so `solver=player` gives tactics the player had the chance to find. Needs the Lichess puzzles and the [puzzle index](/guide/lichess-data#puzzles).',
+    response: { lead: 'A `puzzles` array of [puzzles](./puzzle), each with the `games` it came up in, most games first.' }
   },
   'lichess/opening': {
     response: {
@@ -496,7 +830,7 @@ events.addEventListener('job', (e) => {
     intro: 'Useful as a first request: it shows what the server can do.',
     response: {
       example: `{
-  "version": "0.3.0",
+  "version": "0.4.0",
   "stockfish": true,
   "maia": true,
   "chesscom_contact": true,

@@ -32,6 +32,8 @@ export interface AnalyseOptions {
   onProgress?: (stage: string, done: number, total: number) => void
   /** Ask Lichess for exact results in endgames. Default: true. */
   tablebase?: boolean
+  /** Nodes per search. Above the usual budget, positions are searched again unless a search this deep is known. */
+  nodes?: number
 }
 
 export interface AnalyseSummary {
@@ -48,10 +50,12 @@ export const MAX_CONSECUTIVE_CRASHES = 3
 /** Games are analysed in the order given. Results are saved as they come, so a stopped run carries on later. */
 export async function analyseGames(db: Db, lichess: Db | null, ids: string[], options: AnalyseOptions): Promise<AnalyseSummary> {
   const stopped = () => options.shouldStop?.() ?? false
-  const markDone = db.prepare('UPDATE games SET analysed_at = ? WHERE id = ?')
+  const markDone = db.prepare('UPDATE games SET analysed_at = ?1, updated_at = ?1 WHERE id = ?2')
   const claimed = new Set<string>()
   const work: GameWork[] = []
   const endgames = new Set<string>()
+  // Usual budget: any search of ours counts, as before. Deeper: only one at least this deep.
+  const deep = (options.nodes ?? NODES) > NODES ? options.nodes! : 0
 
   for (const [i, id] of ids.entries()) {
     if (stopped()) break
@@ -60,7 +64,7 @@ export async function analyseGames(db: Db, lichess: Db | null, ids: string[], op
     for (const p of game.positions) {
       if (p.terminal) continue
       if (inTablebase(p.fen)) endgames.add(p.fen)
-      if (claimed.has(p.fenKey) || isCovered(evaluationsOf(db, lichess, p.fenKey))) continue
+      if (claimed.has(p.fenKey) || isCovered(evaluationsOf(db, lichess, p.fenKey), deep)) continue
       claimed.add(p.fenKey) // shared by several games: searched once
       todo.push({ ply: p.ply, fenKey: p.fenKey })
     }
@@ -115,7 +119,8 @@ export async function evaluatePositions(db: Db, lichess: Db | null, fens: string
   for (const fen of fens) {
     const key = fenKey(fen)
     const chess = new Chess(fen)
-    if (seen.has(key) || terminalState(chess) || isCovered(evaluationsOf(db, lichess, key))) continue
+    const deep = (options.nodes ?? NODES) > NODES ? options.nodes! : 0
+    if (seen.has(key) || terminalState(chess) || isCovered(evaluationsOf(db, lichess, key), deep)) continue
     seen.add(key)
     work.push({ id: key, start: fen, moves: [], todo: [{ ply: 0, fenKey: key }] })
   }
@@ -151,8 +156,8 @@ async function runPool(db: Db, work: GameWork[], options: AnalyseOptions, stoppe
               const { ply, fenKey } = game.todo[at]
               // Cleared before every position, so results are reproducible (see newGame).
               await engine.newGame()
-              const result = await engine.search({ start: game.start, moves: game.moves.slice(0, ply), nodes: NODES, multipv: MULTIPV })
-              storeEvaluation(db, fenKey, engine.name, result)
+              const result = await engine.search({ start: game.start, moves: game.moves.slice(0, ply), nodes: options.nodes ?? NODES, multipv: MULTIPV })
+              storeEvaluation(db, fenKey, engine.name, result, options.nodes ?? NODES)
               crashes = 0
               options.onProgress?.('searching', ++done, total)
             }

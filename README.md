@@ -24,12 +24,14 @@ Optional: [Maia-2](docs/guide/maia.md) for likely human moves (`MAIA_PYTHON`, `M
 | --- | --- |
 | `src/api/endpoints.ts` | Every endpoint. The server routes from it and the docs are built from it |
 | `src/api/handlers.ts`, `server.ts` | Request handling |
+| `src/api/common.ts`, `lookup.ts` | What every handler shares; players, games, positions and evaluations as the endpoints show them |
+| `src/api/chesscom.ts`, `games.ts`, `stats.ts` | Chess.com data read as asked; Maia-2 and the explorer over a game; a player's games counted |
 | `src/api/auth.ts`, `openapi.ts` | API keys and rate limits; the OpenAPI description |
-| `src/chesscom/` | Chess.com client, PGN parsing, downloads |
+| `src/chesscom/` | Chess.com client, PGN parsing, downloads of players, clubs and countries (`groups.ts`), tournaments and team matches (`events.ts`) |
 | `src/games/store.ts` | Storing games from either site, and indexing their positions |
-| `src/engine/` | Stockfish over UCI, game replay, analysis, move scores, Maia-2 |
+| `src/engine/` | Stockfish over UCI, game replay, analysis, move scores, deeper searches, game phases (`divider.ts`), win chance, Maia-2 |
 | `src/lichess/` | Lichess games, explorer, openings, puzzles and their index, evaluation import, tablebase |
-| `src/jobs/`, `worker.ts`, `start.ts` | Job queue, and the worker process that runs downloads and analyses |
+| `src/jobs/`, `worker.ts`, `start.ts` | Job queue, callbacks, and the worker process that runs downloads and analyses and sends callbacks |
 | `docs/` | VitePress docs. `npm run docs:pages` rewrites the reference pages |
 | `docs/public/` | Response types, an example client, and `openapi.json` (`npm run openapi` rewrites it) |
 | `tests/` | `npm test` |
