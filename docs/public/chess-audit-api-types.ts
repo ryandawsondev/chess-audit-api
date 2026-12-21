@@ -156,6 +156,8 @@ export interface EvaluationLine {
   depth?: number
   /** The line, in UCI notation. */
   pv: string[]
+  /** The same line in SAN. Shorter than `pv` only if a move in it doesn't apply. */
+  san: string[]
 }
 
 export interface Evaluation {
@@ -194,10 +196,23 @@ export interface MoveScore {
   depth?: number
 }
 
+/** Material on the board, per side. Kings are not counted. */
+export interface Material {
+  white: SideMaterial
+  black: SideMaterial
+}
+
+export interface SideMaterial {
+  pawns: number
+  /** Knights and bishops 3, rooks 5, queens 9: 31 at the start. */
+  pieces: number
+}
+
 export interface AnalysedPosition extends PositionEvaluation {
   /** Half-moves played before this position. 0 is the start. */
   ply: number
   legal_moves: number
+  material: Material
   /** The move played from here, and its score when known. Missing in the last position. */
   move?: { san: string; uci: string; score?: MoveScore }
   /** The game is still on a named Lichess opening line. */

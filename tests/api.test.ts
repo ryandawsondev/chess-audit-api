@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { request } from 'node:http'
 import { endpoints } from '../src/api/endpoints.ts'
-import { handlers } from '../src/api/handlers.ts'
+import { handlers, materialOf, sanLine } from '../src/api/handlers.ts'
 import { fenKey, STANDARD_START } from '../src/engine/replay.ts'
 import { evalKey, packMove } from '../src/lichess/evals.ts'
 import { createLichessDb } from '../src/lichess/db.ts'
@@ -125,8 +125,8 @@ test('Lichess data: evaluations, openings and game analysis need no engine where
   insert.run(evalKey(fenKey(STANDARD_START)), Buffer.from(Uint16Array.of(packMove('e2e4')).buffer), packMove('d2d4'), packMove('e2e4'))
   await withApi(async (get, { db }) => {
     const { body } = await get(`/position/evaluation?fen=${encodeURIComponent(fenKey(STANDARD_START))}`)
-    assert.deepEqual(body.evaluations.map((e: any) => [e.source, e.depth, e.lines.map((l: any) => [l.cp, l.pv[0]])]), [
-      ['lichess', 40, [[30, 'e2e4']]], ['lichess', 25, [[20, 'd2d4'], [15, 'e2e4']]]
+    assert.deepEqual(body.evaluations.map((e: any) => [e.source, e.depth, e.lines.map((l: any) => [l.cp, l.pv[0], l.san[0]])]), [
+      ['lichess', 40, [[30, 'e2e4', 'e4']]], ['lichess', 25, [[20, 'd2d4', 'd4'], [15, 'e2e4', 'e4']]]
     ])
     addGame(db, 'a', 100)
     db.prepare("UPDATE games SET analysed_at = 2000 WHERE id = 'a'").run()
@@ -134,6 +134,8 @@ test('Lichess data: evaluations, openings and game analysis need no engine where
     assert.deepEqual(analysis.opening, { eco: 'C20', name: "King's Pawn Game" })
     assert.deepEqual(analysis.positions.map((p: any) => p.in_book), [true, true, true, false, false, false, false, false])
     assert.equal(analysis.positions[7].terminal, 'checkmate')
+    assert.deepEqual(analysis.positions[0].material, { white: { pawns: 8, pieces: 31 }, black: { pawns: 8, pieces: 31 } })
+    assert.deepEqual(analysis.positions[0].evaluations[0].lines[0], { cp: 30, pv: ['e2e4'], san: ['e4'] })
     assert.equal(JSON.stringify(analysis).match(/blunder|mistake|accuracy/), null, 'no judgement in the analysis')
     assert.deepEqual((await get('/openings?name=pawn king&eco=c2')).body.openings[0].uci, ['e2e4', 'e7e5'])
     assert.equal((await get('/status')).body.lichess.openings.lines, 1)
@@ -164,4 +166,9 @@ test('tablebase: asked once, results turned to the mover’s side; a 429 pauses 
     assert.equal((await get(other)).status, 503, 'still paused')
     assert.equal(calls, 2)
   }, { fetchImpl })
+})
+
+test('positions: material per side, and SAN that stops where a line stops applying', () => {
+  assert.deepEqual(materialOf('4k3/8/8/8/8/8/1P6/RN2K2Q w - - 0 1'), { white: { pawns: 1, pieces: 17 }, black: { pawns: 0, pieces: 0 } })
+  assert.deepEqual(sanLine(STANDARD_START, ['g1f3', 'g8f6', 'e1e8', 'd2d4']), ['Nf3', 'Nf6'])
 })

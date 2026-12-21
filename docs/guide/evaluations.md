@@ -9,8 +9,8 @@ An evaluation is one engine search of one position. A position can have several:
   "depth": 55,
   "nodes": 2017890000,
   "lines": [
-    { "cp": -7, "pv": ["g8f6", "d2d3", "f8c5", "e1g1", "d7d6", "c2c3", "a7a5", "f1e1"] },
-    { "cp": -10, "pv": ["f8c5"] }
+    { "cp": -7, "pv": ["g8f6", "d2d3", "f8c5", "e1g1", "d7d6", "c2c3", "a7a5", "f1e1"], "san": ["Nf6", "d3", "Bc5", "O-O", "d6", "c3", "a5", "Re1"] },
+    { "cp": -10, "pv": ["f8c5"], "san": ["Bc5"] }
   ]
 }
 ```
@@ -19,7 +19,7 @@ An evaluation is one engine search of one position. A position can have several:
 
 - **Scores are for the side to move.** `cp` is centipawns: +100 is about a pawn better for the side to move. `mate` is moves to mate: negative if the side to move gets mated. A line has one or the other.
 - **`lines` are ranked**, best first. With two lines, the gap between them shows whether only one move holds. Lichess's lines after the first often have only their first move.
-- **`pv`** is the line the engine expects, in UCI notation.
+- **`pv`** is the line the engine expects, in UCI notation, and **`san`** the same line in SAN. `san` is shorter only if a move in the line doesn't apply to the position.
 - **`wdl`**, on our own searches, is Stockfish's win, draw and loss estimate per 1000 games, for the side to move.
 - **`depth`** and **`nodes`** say how hard the engine looked. A line can have its own `depth`, lower than the search's: a node limit can stop a search before a lower-ranked line reaches the full depth.
 

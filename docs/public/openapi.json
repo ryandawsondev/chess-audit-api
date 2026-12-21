@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "chess-audit-api",
-    "version": "0.2.1",
+    "version": "0.3.0",
     "description": "Chess.com and Lichess games, engine analysis and Lichess data. Evaluations are given as the engines produced them, with no judgement of the moves.",
     "license": {
       "name": "Data: see /sources in the docs"
@@ -2799,10 +2799,18 @@
               "type": "string"
             },
             "description": "The line, in UCI notation."
+          },
+          "san": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The same line in SAN. Shorter than `pv` only if a move in it doesn't apply."
           }
         },
         "required": [
-          "pv"
+          "pv",
+          "san"
         ]
       },
       "Evaluation": {
@@ -2932,6 +2940,38 @@
         ],
         "description": "The score of one move, for the side that played it."
       },
+      "Material": {
+        "type": "object",
+        "properties": {
+          "white": {
+            "$ref": "#/components/schemas/SideMaterial"
+          },
+          "black": {
+            "$ref": "#/components/schemas/SideMaterial"
+          }
+        },
+        "required": [
+          "white",
+          "black"
+        ],
+        "description": "Material on the board, per side. Kings are not counted."
+      },
+      "SideMaterial": {
+        "type": "object",
+        "properties": {
+          "pawns": {
+            "type": "number"
+          },
+          "pieces": {
+            "type": "number",
+            "description": "Knights and bishops 3, rooks 5, queens 9: 31 at the start."
+          }
+        },
+        "required": [
+          "pawns",
+          "pieces"
+        ]
+      },
       "AnalysedPosition": {
         "allOf": [
           {
@@ -2946,6 +2986,9 @@
               },
               "legal_moves": {
                 "type": "number"
+              },
+              "material": {
+                "$ref": "#/components/schemas/Material"
               },
               "move": {
                 "type": "object",
@@ -2978,6 +3021,7 @@
             "required": [
               "ply",
               "legal_moves",
+              "material",
               "in_book"
             ]
           }

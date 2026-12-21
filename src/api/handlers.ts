@@ -379,10 +379,35 @@ export function readPosition(text: string, name = 'fen'): { fen: string; key: st
 
 const side = (chess: Chess): Api.Colour => (chess.turn() === 'w' ? 'white' : 'black')
 
-const evaluation = (e: StoredEvaluation): Api.Evaluation => ({
+/** A line of UCI moves from `fen` in SAN, stopping before the first move that doesn't apply. */
+export function sanLine(fen: string, pv: string[]): string[] {
+  const san: string[] = []
+  try {
+    const chess = new Chess(fen)
+    for (const uci of pv) san.push(chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] }).san)
+  } catch { /* the rest of the line doesn't apply */ }
+  return san
+}
+
+/** An evaluation of the position `fen`, with each line also in SAN. */
+const evaluation = (fen: string) => (e: StoredEvaluation): Api.Evaluation => ({
   ...e,
-  lines: e.lines.map((l) => ({ cp: opt(l.cp), mate: opt(l.mate), wdl: opt(l.wdl), depth: l.depth, pv: l.pv }))
+  lines: e.lines.map((l) => ({ cp: opt(l.cp), mate: opt(l.mate), wdl: opt(l.wdl), depth: l.depth, pv: l.pv, san: sanLine(fen, l.pv) }))
 })
+
+const VALUES: Record<string, number> = { n: 3, b: 3, r: 5, q: 9 }
+
+/** Each side's pawns, and its other pieces at the usual values (kings not counted). */
+export function materialOf(fen: string): Api.Material {
+  const material: Api.Material = { white: { pawns: 0, pieces: 0 }, black: { pawns: 0, pieces: 0 } }
+  for (const ch of fen.split(' ')[0]) {
+    const side = ch === ch.toUpperCase() ? material.white : material.black
+    const piece = ch.toLowerCase()
+    if (piece === 'p') side.pawns++
+    else if (VALUES[piece]) side.pieces += VALUES[piece]
+  }
+  return material
+}
 
 /** Make sure some search ranked two moves here, searching now if needed. */
 async function ensureCovered(ctx: AppContext, fen: string, key: string): Promise<void> {
@@ -410,7 +435,7 @@ async function evaluatePosition(ctx: AppContext, { args }: Request): Promise<Api
     if (!ctx.evaluator) throw new HttpError(503, 'Stockfish is not installed. Run `npm run install-stockfish` and restart.')
     await ctx.evaluator.ensure(fen).catch(() => { throw new HttpError(500, 'Stockfish could not evaluate this position.') })
   } else await ensureCovered(ctx, fen, key)
-  return { ...head, evaluations: read().map(evaluation) }
+  return { ...head, evaluations: read().map(evaluation(fen)) }
 }
 
 const toMoveScore = (s: NonNullable<ReturnType<typeof moveScore>>): Api.MoveScore => s
@@ -433,7 +458,7 @@ async function evaluateMove(ctx: AppContext, { args }: Request): Promise<Api.Mov
     if (!terminal) await ensureCovered(ctx, chess.fen(), fenKey(chess.fen()))
     score = moveScore(here, move.lan, { terminal, evaluations: terminal ? [] : evaluationsOf(ctx.db, ctx.lichess, fenKey(chess.fen())) })
   }
-  return { fen, move: { san: move.san, uci: move.lan }, score: toMoveScore(score!), evaluations: here.map(evaluation) }
+  return { fen, move: { san: move.san, uci: move.lan }, score: toMoveScore(score!), evaluations: here.map(evaluation(fen)) }
 }
 
 function startBatch(ctx: AppContext, { base, body }: Request): Reply {
@@ -462,7 +487,7 @@ function batchResults(ctx: AppContext, { base, args }: Request): Api.BatchEvalua
     positions: batchPositions(ctx.db, job.id).map((fen) => {
       const chess = new Chess(fen)
       const terminal = terminalState(chess) ?? undefined
-      return { fen, side_to_move: side(chess), terminal, evaluations: terminal ? [] : evaluationsOf(ctx.db, ctx.lichess, fenKey(fen)).map(evaluation) }
+      return { fen, side_to_move: side(chess), terminal, evaluations: terminal ? [] : evaluationsOf(ctx.db, ctx.lichess, fenKey(fen)).map(evaluation(fen)) }
     })
   }
 }
@@ -513,10 +538,11 @@ function gameAnalysis(ctx: AppContext, { base, args }: Request): Api.GameAnalysi
         fen: p.fen,
         side_to_move: p.sideToMove,
         legal_moves: p.legalMoves,
+        material: materialOf(p.fen),
         terminal: p.terminal ?? undefined,
         move: p.moveSan && p.moveUci ? { san: p.moveSan, uci: p.moveUci, score: score ?? undefined } : undefined,
         in_book: openings !== null && book > 0 && p.ply <= book,
-        evaluations: evaluations[i].map(evaluation),
+        evaluations: evaluations[i].map(evaluation(p.fen)),
         tablebase: tb ? tablebaseResult(tb) : undefined
       }
     })
