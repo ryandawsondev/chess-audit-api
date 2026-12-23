@@ -4,7 +4,7 @@ import { fetchTablebase, inTablebase } from '../lichess/tablebase.ts'
 import { evaluationsOf, isCovered, MULTIPV, NODES, storeEvaluation, type EvaluationSource } from './evaluations.ts'
 import { Chess } from 'chess.js'
 import { fenKey, replay, STANDARD_START, terminalState, type ReplayedGame } from './replay.ts'
-import { UciEngine } from './uci.ts'
+import { searchTimeoutMs, UciEngine } from './uci.ts'
 
 export interface LoadedGame extends ReplayedGame {
   /** False if a move couldn't be replayed, so the positions stop early. */
@@ -49,6 +49,8 @@ export interface AnalyseOptions {
   /** Only the positions from here to there, in half-moves played, both included. Default: the whole game. */
   fromPly?: number
   toPly?: number
+  /** How long one search may take, for tests. Default: by its nodes. */
+  searchTimeoutMs?: number
 }
 
 export interface AnalyseSummary {
@@ -138,10 +140,13 @@ export async function analyseGames(db: Db, lichess: Db | null, ids: string[], op
       if (!searching) options.onProgress?.('finishing', analysed + partly, work.length)
     }
   }
+  // If finishing games fails, the engines stop too, and the error is thrown below.
+  let broken = false
   const finishing = finish()
+  finishing.catch(() => { broken = true })
   let searched = 0
   try {
-    searched = await runPool(db, work, options, stopped)
+    searched = await runPool(db, work, options, () => broken || stopped())
   } catch (error) {
     failed = true
     throw error
@@ -202,10 +207,19 @@ async function runPool(db: Db, work: GameWork[], options: AnalyseOptions, stoppe
             for (; at < game.todo.length; at++) {
               if (halt()) return
               const { ply, fenKey } = game.todo[at]
-              // Cleared before every position, so results are reproducible (see newGame).
-              await engine.newGame()
-              const result = await engine.search({ start: game.start, moves: game.moves.slice(0, ply), nodes: options.nodes ?? NODES, multipv: MULTIPV })
-              storeEvaluation(db, fenKey, engine.name, result, options.nodes ?? NODES)
+              const nodes = options.nodes ?? NODES
+              const searching = engine
+              // A hung engine is stopped, which fails the search like a crash.
+              const timer = setTimeout(() => searching.kill(), options.searchTimeoutMs ?? searchTimeoutMs(nodes))
+              let result
+              try {
+                // Cleared before every position, so results are reproducible (see newGame).
+                await engine.newGame()
+                result = await engine.search({ start: game.start, moves: game.moves.slice(0, ply), nodes, multipv: MULTIPV })
+              } finally {
+                clearTimeout(timer)
+              }
+              storeEvaluation(db, fenKey, engine.name, result, nodes)
               crashes = 0
               options.onProgress?.('searching', ++done, total)
             }

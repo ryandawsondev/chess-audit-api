@@ -67,7 +67,8 @@ async function stop() {
   console.log('Stopping after the current searches. Unfinished jobs carry on next time.')
   server.close()
   server.closeIdleConnections()
-  if (worker?.exitCode === null) {
+  // A worker stopped by a signal has a signal code instead of an exit code.
+  if (worker && worker.exitCode === null && worker.signalCode === null) {
     const gone = new Promise((resolve) => worker.once('exit', resolve))
     if (worker.connected) worker.disconnect()
     await gone

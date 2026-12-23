@@ -10,6 +10,7 @@ import type { Phase } from '../engine/divider.ts'
 import { evaluationsOf, moveScore, type EvaluationSource, type Line, type MoveScore } from '../engine/evaluations.ts'
 import { fenKey, positionKey, STANDARD_START, terminalState } from '../engine/replay.ts'
 import { winChance } from '../engine/winChance.ts'
+import { PLAYED } from '../games/filter.ts'
 import { count, PAUSE_EVERY, pause, results, side } from './breakdowns.ts'
 import { HttpError, type AppContext, type Handler } from './common.ts'
 import { MAX_TREE_CHANCES, PHASES, type EndpointId } from './endpoints.ts'
@@ -34,7 +35,7 @@ async function playerTree(ctx: AppContext, { args }: Args): Promise<Api.PlayerTr
     FROM player_games pg JOIN games g ON g.id = pg.game_id
     JOIN (SELECT game_id, MIN(ply) AS ply FROM game_positions WHERE key = $root GROUP BY game_id) r ON r.game_id = g.id
     JOIN game_positions gp ON gp.game_id = g.id AND gp.ply >= r.ply AND gp.ply < r.ply + $depth
-    WHERE ${filter.where} ORDER BY g.id, gp.ply`).all({ ...filter.params, root: positionKey(root.key), depth })
+    WHERE ${filter.where} AND ${PLAYED} ORDER BY g.id, gp.ply`).all({ ...filter.params, root: positionKey(root.key), depth })
   const top = node()
   let game: string | null = null
   // Where this game has got to in the tree. Null once it has ended.
@@ -236,7 +237,7 @@ async function scoreLoss(ctx: AppContext, { args }: Args): Promise<Api.ScoreLoss
 function opponents(ctx: AppContext, { base, args }: Args): Api.OpponentList {
   const filter = gameFilter(ctx, args)
   const rows = ctx.db.prepare(`SELECT g.white_username, g.black_username, g.white_rating, g.black_rating, g.white_result, g.black_result, g.end_time
-    FROM player_games pg JOIN games g ON g.id = pg.game_id WHERE ${filter.where} ORDER BY pg.end_time`).all(filter.params)
+    FROM player_games pg JOIN games g ON g.id = pg.game_id WHERE ${filter.where} AND ${PLAYED} ORDER BY pg.end_time`).all(filter.params)
   const by = new Map<string, Api.Opponent & { ratings: number[] }>()
   for (const g of rows) {
     const { colour, outcome } = side(g, args.username)
@@ -267,7 +268,7 @@ function headToHead(ctx: AppContext, { base, args }: Args): Api.HeadToHead {
   // The opponent in the path is one of the filters, so `last` counts games between the two.
   const filter = gameFilter(ctx, args)
   const rows = ctx.db.prepare(`SELECT g.* FROM player_games pg JOIN games g ON g.id = pg.game_id
-    WHERE ${filter.where} ORDER BY pg.end_time DESC, pg.game_id DESC`).all(filter.params)
+    WHERE ${filter.where} AND ${PLAYED} ORDER BY pg.end_time DESC, pg.game_id DESC`).all(filter.params)
   const total = results()
   const asWhite = results()
   const asBlack = results()

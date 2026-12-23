@@ -1,6 +1,6 @@
 /**
  * Exact endgame results from the Lichess tablebase (https://tablebase.lichess.org), for positions
- * with 7 or fewer pieces, kings included. Each position is asked for once and kept for good.
+ * with 7 or fewer pieces, kings included. Each result is asked for once and kept for good.
  */
 import type { Db } from '../db.ts'
 import { lichessGetJson, type LichessGetOptions } from './http.ts'
@@ -61,7 +61,7 @@ export function readTablebase(db: Db, fen: string): TablebaseEntry | null {
 /** The stored answer, else Lichess's, which is then stored. */
 export async function fetchTablebase(db: Db, fen: string, options: LichessGetOptions = {}): Promise<TablebaseEntry> {
   const stored = readTablebase(db, fen)
-  if (stored) return stored
+  if (stored && resultOf(stored.category)) return stored
   const reply = await lichessGetJson<TablebaseEntry>(db, `${ENDPOINT}?fen=${encodeURIComponent(fen)}`, options)
   const entry: TablebaseEntry = {
     category: reply.category,
@@ -69,7 +69,8 @@ export async function fetchTablebase(db: Db, fen: string, options: LichessGetOpt
     dtm: reply.dtm ?? null,
     moves: reply.moves.map((m) => ({ uci: m.uci, san: m.san, category: m.category }))
   }
-  db.prepare('INSERT OR REPLACE INTO tablebase (fen, category, dtz, dtm, moves_json, fetched_at) VALUES (?, ?, ?, ?, ?, ?)')
+  // "unknown" and "maybe" answers can get better, so only a result is kept.
+  if (resultOf(entry.category)) db.prepare('INSERT OR REPLACE INTO tablebase (fen, category, dtz, dtm, moves_json, fetched_at) VALUES (?, ?, ?, ?, ?, ?)')
     .run(tablebaseKey(fen), entry.category, entry.dtz, entry.dtm, JSON.stringify(entry.moves), Date.now())
   return entry
 }

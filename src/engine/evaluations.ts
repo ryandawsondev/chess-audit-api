@@ -133,7 +133,8 @@ export function moveScore(here: Evaluation[], uci: string, next: { terminal: Mov
   const l = after.lines[0]
   return {
     cp: l.cp === null || l.cp === undefined ? undefined : -l.cp,
-    mate: l.mate === null || l.mate === undefined ? undefined : -l.mate,
+    // A mate this move leads to is one move longer from here, as in topMoves.
+    mate: l.mate === null || l.mate === undefined ? undefined : l.mate < 0 ? 1 - l.mate : -l.mate,
     wdl: l.wdl ? [l.wdl[2], l.wdl[1], l.wdl[0]] : undefined,
     from: 'next_position',
     source: after.source,

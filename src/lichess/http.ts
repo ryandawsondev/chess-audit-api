@@ -3,6 +3,7 @@
  * minute after a 429. The server and worker are separate processes, so the turn is kept in the
  * database. A long download keeps renewing its turn until it finishes.
  */
+import { VERSION } from '../config.ts'
 import type { Db } from '../db.ts'
 
 const TIMEOUT_MS = 20_000
@@ -13,7 +14,7 @@ const RATE_LIMIT_MS = 60_000
 
 /** LICHESS_USER_AGENT, else a generic name. The Chess.com contact is never sent to Lichess. */
 export function lichessUserAgent(): string {
-  return process.env.LICHESS_USER_AGENT?.trim() || 'chess-audit-api/0.2'
+  return process.env.LICHESS_USER_AGENT?.trim() || `chess-audit-api/${VERSION}`
 }
 
 /** A personal token from https://lichess.org/account/oauth/token, no scopes needed. */
@@ -55,7 +56,13 @@ export async function withLichessTurn<T>(db: Db, maxWaitMs: number, run: (turn: 
     await sleep(50)
   }
   let pauseUntil = 0
-  const renew = setInterval(() => { if (!pauseUntil) setGate.run(Date.now() + HOLD_MS) }, RENEW_MS)
+  const renew = setInterval(() => {
+    try {
+      if (!pauseUntil) setGate.run(Date.now() + HOLD_MS)
+    } catch (error) {
+      console.error(error) // the database was busy: the next one tries again
+    }
+  }, RENEW_MS)
   try {
     return await run({ rateLimited: () => { pauseUntil = Date.now() + RATE_LIMIT_MS } })
   } finally {

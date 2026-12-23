@@ -10075,7 +10075,8 @@
             "type": "object",
             "properties": {
               "final_fen": {
-                "type": "string"
+                "type": "string",
+                "description": "Where the game ended. Missing for a variant game whose site didn't say."
               },
               "moves": {
                 "type": "array",
@@ -10085,7 +10086,6 @@
               }
             },
             "required": [
-              "final_fen",
               "moves"
             ]
           }
@@ -11684,7 +11684,7 @@
               "ranked_line",
               "next_position"
             ],
-            "description": "`ranked_line`: the position's preferred search ranked this move, so it is scored by the same search as the best move. `next_position`: the preferred search of the position after it, turned round."
+            "description": "`ranked_line`: the position's preferred search ranked this move, so it is scored by the same search as the best move. `next_position`: the preferred search of the position after it, turned round. Either way `mate` counts from before the move."
           },
           "rank": {
             "type": "number",

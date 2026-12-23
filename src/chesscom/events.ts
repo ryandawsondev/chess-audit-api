@@ -98,9 +98,12 @@ export async function syncEvent(db: Db, client: PubApiClient, type: EventType, i
   const save = (synced: boolean) => db.prepare(`
     INSERT INTO events (type, id, name, url, status, info_json, synced_at) VALUES (?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (type, id) DO UPDATE SET name = excluded.name, url = excluded.url, status = excluded.status,
-      info_json = excluded.info_json, synced_at = COALESCE(excluded.synced_at, events.synced_at)`)
+      info_json = excluded.info_json, synced_at = excluded.synced_at`)
     .run(type, id, info.name, info.url, info.status, JSON.stringify(info), synced ? Date.now() : null)
-  save(false)
+  // Its games need the event to be there. One downloaded before stays as it was until this download
+  // is complete, or a new "finished" would stop the next one from getting the rest.
+  const before = known !== undefined && known.synced_at !== null
+  if (!before) save(false)
 
   const linkGame = db.prepare(`INSERT INTO event_games (type, event_id, game_id, round, grp, board) VALUES (?, ?, ?, ?, ?, ?)
     ON CONFLICT DO UPDATE SET round = excluded.round, grp = excluded.grp, board = excluded.board`)
@@ -150,7 +153,8 @@ export async function syncEvent(db: Db, client: PubApiClient, type: EventType, i
     }
   }
 
-  save(!options.shouldStop?.())
+  const stopped = options.shouldStop?.() ?? false
+  if (!stopped || !before) save(!stopped)
   return summary
 }
 

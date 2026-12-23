@@ -125,7 +125,7 @@ test('move scores: the same search when it ranked the move, else the next positi
   const here = [sf([{ cp: 40, mate: null, wdl: [100, 850, 50], depth: 12, pv: ['e2e4'] }, { cp: 10, mate: null, depth: 11, pv: ['d2d4'] }])]
   assert.deepEqual(moveScore(here, 'd2d4', { terminal: null, evaluations: [] }), { cp: 10, mate: undefined, wdl: undefined, from: 'ranked_line', rank: 2, source: 'stockfish', depth: 11 })
   assert.deepEqual(moveScore(here, 'g1f3', { terminal: null, evaluations: [sf([{ cp: null, mate: -3, wdl: [0, 10, 990], pv: ['a7a6'] }])] }),
-    { cp: undefined, mate: 3, wdl: [990, 10, 0], from: 'next_position', source: 'stockfish', depth: 12 })
+    { cp: undefined, mate: 4, wdl: [990, 10, 0], from: 'next_position', source: 'stockfish', depth: 12 })
   assert.deepEqual(moveScore(here, 'h5f7', { terminal: 'checkmate', evaluations: [] }), { terminal: 'checkmate', from: 'next_position' })
   assert.equal(moveScore([], 'e2e4', { terminal: null, evaluations: [] }), null)
 })

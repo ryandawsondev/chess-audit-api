@@ -71,13 +71,15 @@ export async function importPuzzles(db: Db, source: string = PUZZLES_URL, onProg
   }
   const lines = zstdLines(input)
 
-  // Load into fresh tables without indexes, then index once at the end, with a large cache meanwhile.
-  db.exec('DROP TABLE IF EXISTS puzzle_themes; DROP TABLE IF EXISTS puzzles;')
-  db.exec(PUZZLE_TABLES)
+  // Load into fresh tables without indexes, with a large cache meanwhile. They take the old ones' place
+  // once everything has arrived, so a download that fails leaves the old puzzles as they were.
+  const dropNew = () => db.exec('DROP TABLE IF EXISTS new_puzzle_themes; DROP TABLE IF EXISTS new_puzzles;')
+  dropNew()
+  db.exec(PUZZLE_TABLES.replaceAll('IF NOT EXISTS ', 'new_'))
   db.exec('PRAGMA cache_size = -512000; PRAGMA synchronous = OFF;')
-  const insPuzzle = db.prepare(`INSERT INTO puzzles
+  const insPuzzle = db.prepare(`INSERT INTO new_puzzles
     (id, fen, moves, rating, rating_dev, popularity, plays, themes, game_url, opening_tags) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-  const insTheme = db.prepare('INSERT INTO puzzle_themes (theme, rating, puzzle_id) VALUES (?, ?, ?)')
+  const insTheme = db.prepare('INSERT INTO new_puzzle_themes (theme, rating, puzzle_id) VALUES (?, ?, ?)')
 
   let parse: ((line: string) => PuzzleRow | null) | null = null
   let batch: PuzzleRow[] = []
@@ -97,22 +99,34 @@ export async function importPuzzles(db: Db, source: string = PUZZLES_URL, onProg
     batch = []
     onProgress?.({ rows })
   }
-  for await (const line of lines) {
-    if (!parse) {
-      parse = puzzleColumns(line)
-      continue
+  try {
+    for await (const line of lines) {
+      if (!parse) {
+        parse = puzzleColumns(line)
+        continue
+      }
+      if (!line) continue
+      const p = parse(line)
+      if (p && p.moves.length >= 2) batch.push(p)
+      if (batch.length >= 50_000) flush()
     }
-    if (!line) continue
-    const p = parse(line)
-    if (p && p.moves.length >= 2) batch.push(p)
-    if (batch.length >= 50_000) flush()
+    if (batch.length) flush()
+    if (!rows) throw new Error(`${source} has no puzzles in it.`)
+    db.exec('PRAGMA synchronous = FULL;')
+    transaction(db, () => {
+      db.exec('DROP TABLE IF EXISTS puzzle_themes; DROP TABLE IF EXISTS puzzles;')
+      db.exec('ALTER TABLE new_puzzles RENAME TO puzzles; ALTER TABLE new_puzzle_themes RENAME TO puzzle_themes;')
+      db.exec(PUZZLE_INDEXES)
+      db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('puzzles', ?)").run(JSON.stringify({
+        source: /^https?:/.test(source) ? source : PUZZLES_URL, puzzles: rows, themes: Object.fromEntries(themeCounts), importedAt: Date.now()
+      }))
+    })
+  } catch (error) {
+    dropNew()
+    throw error
+  } finally {
+    db.exec('PRAGMA synchronous = FULL;')
   }
-  if (batch.length) flush()
-  db.exec(PUZZLE_INDEXES)
-  db.exec('PRAGMA synchronous = FULL;')
-  db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('puzzles', ?)").run(JSON.stringify({
-    source: /^https?:/.test(source) ? source : PUZZLES_URL, puzzles: rows, themes: Object.fromEntries(themeCounts), importedAt: Date.now()
-  }))
   return { puzzles: rows, themes: themeCounts.size }
 }
 

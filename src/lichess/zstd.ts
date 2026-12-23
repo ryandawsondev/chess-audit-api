@@ -5,7 +5,7 @@
  * so frames are split out here and decompressed one at a time. Plain single-frame files fall
  * back to the streaming decompressor.
  */
-import { Readable } from 'node:stream'
+import { pipeline, Readable } from 'node:stream'
 import { StringDecoder } from 'node:string_decoder'
 import { promisify } from 'node:util'
 import { createZstdDecompress, zstdDecompress } from 'node:zlib'
@@ -56,7 +56,8 @@ export async function* decompressZstd(input: AsyncIterable<Buffer | Uint8Array>)
       yield rest
       for (let next = await source.next(); !next.done; next = await source.next()) yield Buffer.from(next.value)
     })()
-    for await (const chunk of Readable.from(tail).pipe(createZstdDecompress())) yield chunk as Buffer
+    // pipeline, unlike pipe, passes on a download that fails. The loop throws the error, so nothing else to do.
+    for await (const chunk of pipeline(Readable.from(tail), createZstdDecompress(), () => {})) yield chunk as Buffer
     return
   }
 }

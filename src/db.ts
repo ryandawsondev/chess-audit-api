@@ -9,7 +9,6 @@ export type Db = DatabaseSync
 const SCHEMA = `
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
-PRAGMA busy_timeout = 10000;
 
 CREATE TABLE IF NOT EXISTS players (
   site          TEXT NOT NULL,             -- chesscom | lichess
@@ -30,6 +29,13 @@ CREATE TABLE IF NOT EXISTS archives (
   game_count  INTEGER NOT NULL,
   fetched_at  INTEGER NOT NULL,            -- ms
   PRIMARY KEY (username, year, month)
+);
+
+-- The stretch of time each Lichess player's games are complete for, so a download knows where to carry on.
+CREATE TABLE IF NOT EXISTS lichess_downloads (
+  username  TEXT PRIMARY KEY,
+  from_ms   INTEGER NOT NULL,
+  to_ms     INTEGER NOT NULL               -- the last game stored in it
 );
 
 -- One row per game, shared by both players.
@@ -320,7 +326,7 @@ function removeDaily(db: Db) {
 
 export function openDb(path: string): Db {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true })
-  const db = new DatabaseSync(path)
+  const db = new DatabaseSync(path, { timeout: 10_000 })
   const version = Number(db.prepare('PRAGMA user_version').get()!.user_version)
   const used = db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'players'").get() !== undefined
   if (used && version !== SCHEMA_VERSION) {
@@ -349,7 +355,9 @@ export function transaction<T>(db: Db, fn: () => T): T {
     db.exec('COMMIT')
     return result
   } catch (error) {
-    db.exec('ROLLBACK')
+    try {
+      if (db.isTransaction) db.exec('ROLLBACK')
+    } catch { /* the first error says what went wrong */ }
     throw error
   }
 }

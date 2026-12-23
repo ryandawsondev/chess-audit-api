@@ -257,7 +257,7 @@ A session is games ending within \`session_gap\` seconds of the one before. Only
   'games/export': {
     intro: 'Every game that matches, in one file, oldest first unless `order=newest`. Takes the same filters as the [list of games](./list). PGN is each game as the site sent it, clock comments included. CSV has one row per game, with the `columns` you name. NDJSON has one game per line, just as in the [list of games](./list), and takes the same `include`, so it can carry moves, phases and openings for every game in one request.',
     response: {
-      lead: 'A file, as `application/x-chess-pgn` or `text/csv`, with a `Content-Disposition` header naming it.',
+      lead: 'A file, as `application/x-chess-pgn`, `text/csv` or `application/x-ndjson`, with a `Content-Disposition` header naming it.',
       rows: [
         ['id, site, url', 'string', 'The game'],
         ['end_time', 'timestamp', 'When it ended'],

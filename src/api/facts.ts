@@ -56,10 +56,12 @@ const MAX_KEPT = 50_000
 function positionAt(db: Db, gameId: string, ply: number): Reached | null {
   if (!reached.has(db)) reached.set(db, new Map())
   const kept = reached.get(db)!
-  const name = `${ply} ${gameId}`
+  const game = db.prepare('SELECT initial_fen, ply_count FROM games WHERE id = ?').get(gameId)
+  // With the game's length, so a game whose moves changed is worked out again.
+  const name = `${ply} ${game?.ply_count} ${gameId}`
   const known = kept.get(name)
   if (known !== undefined) return known
-  const initial = db.prepare('SELECT initial_fen FROM games WHERE id = ?').get(gameId)?.initial_fen as string | null
+  const initial = (game?.initial_fen ?? null) as string | null
   const sans = db.prepare('SELECT san FROM moves WHERE game_id = ? AND ply <= ? ORDER BY ply').all(gameId, ply).map((r) => String(r.san))
   const chess = new Chess(initial ?? STANDARD_START)
   let found: Reached | null = null

@@ -17,7 +17,7 @@ export default defineConfig({
     logo: { src: '/favicon.svg', alt: '' },
     nav: [
       { text: 'Get started', link: '/guide/', activeMatch: '^/guide/(quickstart)?$' },
-      { text: 'Using the API', link: '/guide/requests', activeMatch: '^/guide/(requests|keys|jobs|evaluations|maia|lichess-data)' },
+      { text: 'Using the API', link: '/guide/requests', activeMatch: '^/guide/(requests|keys|jobs|evaluations|maia|lichess-data|client)' },
       { text: 'API reference', link: '/reference/', activeMatch: '^/reference/(?!types)' }
     ],
     sidebar: [

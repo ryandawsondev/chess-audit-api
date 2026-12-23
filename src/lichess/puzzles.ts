@@ -97,11 +97,11 @@ export function randomPuzzle(db: Db, q: PuzzleQuery): Puzzle | null {
     JOIN puzzles p ON p.id = t.puzzle_id WHERE ${more} LIMIT 40`)
   const anyTheme = db.prepare(`
     SELECT p.* FROM (SELECT * FROM puzzles WHERE rating BETWEEN ? AND ? ORDER BY rating LIMIT ${MAX_LOOK}) p WHERE ${more} LIMIT 40`)
-  for (let attempt = 0; attempt < 6; attempt++) {
-    const theme = themes[Math.floor(random() * themes.length)]
-    const from = Math.round(q.minRating + random() * Math.max(0, q.maxRating - q.minRating))
-    // The last try is from the bottom of the range, in case the top was thin.
-    const start = attempt < 5 ? from : q.minRating
+  for (let attempt = 0; attempt < 5 + themes.length; attempt++) {
+    // The last tries are from the bottom of the range with each theme, in case the top was thin.
+    const last = attempt - 5
+    const theme = last < 0 ? themes[Math.floor(random() * themes.length)] : themes[last]
+    const start = last < 0 ? Math.round(q.minRating + random() * Math.max(0, q.maxRating - q.minRating)) : q.minRating
     const rows = theme
       ? byTheme.all(theme, start, q.maxRating, ...rest)
       : anyTheme.all(start, q.maxRating, ...rest)

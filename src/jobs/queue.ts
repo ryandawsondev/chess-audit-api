@@ -83,11 +83,15 @@ const toJob = (r: Record<string, unknown>): Job => ({
   finishedAt: r.finished_at as number | null
 })
 
-/** Queue a job, or return the identical one already waiting or running. */
+/**
+ * Queue a job, or return the identical one already waiting or running. One that is being cancelled
+ * doesn't count: it gives up its key, and the new one runs after it.
+ */
 export function enqueue(db: Db, kind: JobKind, params: JobParams): { job: Job; created: boolean } {
   const clean = Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined).sort(([a], [b]) => (a < b ? -1 : 1)))
   const json = JSON.stringify(clean)
   const key = `${kind}|${json}`
+  db.prepare("UPDATE jobs SET dedupe_key = dedupe_key || '|cancelling|' || id WHERE dedupe_key = ? AND status = 'cancelling'").run(key)
   const active = db.prepare("SELECT * FROM jobs WHERE dedupe_key = ? AND status IN ('queued', 'running', 'cancelling')").get(key)
   if (active) return { job: toJob(active), created: false }
   const row = db.prepare(`
@@ -135,9 +139,15 @@ export function reportProgress(db: Db, id: number, stage: string, done: number, 
   db.prepare('UPDATE jobs SET stage = ?, done = ?, total = ?, heartbeat_at = ? WHERE id = ?').run(stage, done, total, Date.now(), id)
 }
 
-/** Show the job is alive. Returns false if it has been asked to stop. */
-export function heartbeat(db: Db, id: number): boolean {
-  return db.prepare('UPDATE jobs SET heartbeat_at = ? WHERE id = ? RETURNING status').get(Date.now(), id)?.status === 'running'
+/**
+ * Show the job is alive. `stop` if it has been asked to stop, `lost` if it was given up or another
+ * worker has it now. A job queued again by mistake, as after the computer slept, is taken back.
+ * `attempt` is the job's `attempts` when it was claimed, which tells this run from a later one.
+ */
+export function heartbeat(db: Db, id: number, attempt: number): 'running' | 'stop' | 'lost' {
+  const row = db.prepare(`UPDATE jobs SET heartbeat_at = ?, status = CASE status WHEN 'queued' THEN 'running' ELSE status END
+    WHERE id = ? AND attempts = ? AND status IN ('queued', 'running', 'cancelling', 'cancelled') RETURNING status`).get(Date.now(), id, attempt)
+  return !row ? 'lost' : row.status === 'running' ? 'running' : 'stop'
 }
 
 export function finishJob(db: Db, id: number, status: 'done' | 'failed' | 'cancelled', detail: { error?: string; result?: object } = {}): void {
@@ -157,11 +167,16 @@ export function cancelJob(db: Db, id: number): Job | null {
   return getJob(db, id)
 }
 
-/** Queue jobs again whose worker died. A job that keeps losing its worker is given up. */
-export function recoverStaleJobs(db: Db, now = Date.now()): void {
+/**
+ * Queue jobs again whose worker died. A job that keeps losing its worker is given up. `mine` are the
+ * jobs this process is running: they are alive, however old their heartbeat is after the computer slept.
+ */
+export function recoverStaleJobs(db: Db, now = Date.now(), mine: Iterable<number> = []): void {
   const before = now - STALE_AFTER_MS
-  db.prepare("UPDATE jobs SET status = 'cancelled', finished_at = ? WHERE status = 'cancelling' AND heartbeat_at < ?").run(now, before)
+  const others = 'id NOT IN (SELECT value FROM json_each(?))'
+  const ids = JSON.stringify([...mine])
+  db.prepare(`UPDATE jobs SET status = 'cancelled', finished_at = ? WHERE status = 'cancelling' AND heartbeat_at < ? AND ${others}`).run(now, before, ids)
   db.prepare(`UPDATE jobs SET status = 'failed', finished_at = ?, error = 'The worker stopped responding ' || attempts || ' times'
-    WHERE status = 'running' AND heartbeat_at < ? AND attempts >= ?`).run(now, before, MAX_ATTEMPTS)
-  db.prepare("UPDATE jobs SET status = 'queued' WHERE status = 'running' AND heartbeat_at < ?").run(before)
+    WHERE status = 'running' AND heartbeat_at < ? AND attempts >= ? AND ${others}`).run(now, before, MAX_ATTEMPTS, ids)
+  db.prepare(`UPDATE jobs SET status = 'queued' WHERE status = 'running' AND heartbeat_at < ? AND ${others}`).run(before, ids)
 }

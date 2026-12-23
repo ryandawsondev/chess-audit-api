@@ -46,7 +46,7 @@ const curl = computed(() => {
   if (changes) parts.push(`-X ${endpoint.method}`)
   if (streams) parts.push('-N')
   if (apiKey.value) parts.push('-H "Authorization: Bearer $CHESS_API_KEY"')
-  if (endpoint.body) parts.push('-H "Content-Type: text/plain" --data-binary @positions.txt')
+  if (endpoint.body) parts.push('-H "Content-Type: text/plain" --data-binary @' + (props.id === 'analysis/start-games' ? 'games.txt' : 'positions.txt'))
   parts.push(`"${url.value}"`)
   return parts.join(' ')
 })

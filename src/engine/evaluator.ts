@@ -2,11 +2,9 @@
 import type { Db } from '../db.ts'
 import { MULTIPV, NODES, stockfishEvaluations, storeEvaluation, TOP_MOVES } from './evaluations.ts'
 import { fenKey } from './replay.ts'
-import { UciEngine, type SearchResult } from './uci.ts'
+import { searchTimeoutMs, UciEngine, type SearchResult } from './uci.ts'
 
 const IDLE_MS = 60_000
-/** Allowed for a search: 15 s, and a second more for every 100,000 nodes. */
-const searchTimeoutMs = (nodes: number) => 15_000 + nodes / 100
 
 export class Evaluator {
   private readonly db: Db

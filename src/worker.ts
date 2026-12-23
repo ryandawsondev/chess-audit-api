@@ -26,12 +26,17 @@ const ctx: JobContext = {
   stopping: () => stopping
 }
 
+/** The jobs running in this process. */
+const mine = new Set<number>()
+
 async function lane(kind: JobKind[]) {
   while (!stopping) {
-    recoverStaleJobs(db)
+    recoverStaleJobs(db, Date.now(), mine)
     const job = claimNext(db, kind)
-    if (job) await runJob(ctx, job)
-    else await new Promise((resolve) => setTimeout(resolve, 500))
+    if (job) {
+      mine.add(job.id)
+      await runJob(ctx, job).finally(() => mine.delete(job.id))
+    } else await new Promise((resolve) => setTimeout(resolve, 500))
   }
 }
 /** Tells callback addresses about jobs that have ended, however they ended. */

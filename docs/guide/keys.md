@@ -35,7 +35,7 @@ Each key, or each address for requests without a key, has three limits. A reques
 | Limit | Default | Setting | Counts |
 | --- | --- | --- | --- |
 | Requests | 600 a minute | `RATE_LIMIT_REQUESTS` | Every request |
-| Searches | 60 a minute | `RATE_LIMIT_SEARCHES` | Requests that may start Stockfish or Maia-2, or ask Lichess: [Evaluate a position](/reference/analysis/position), [Evaluate a move](/reference/analysis/move), [Likely human moves](/reference/analysis/human-moves), [Opening explorer](/reference/lichess/explorer) and [Endgame tablebase](/reference/lichess/tablebase) |
+| Searches | 60 a minute | `RATE_LIMIT_SEARCHES` | Requests that may start Stockfish or Maia-2, or ask Lichess or Chess.com: [Evaluate a position](/reference/analysis/position), [Evaluate a move](/reference/analysis/move), [Top moves](/reference/analysis/top-moves), [Likely human moves](/reference/analysis/human-moves) and [in a game](/reference/analysis/game-human-moves), [Opening explorer](/reference/lichess/explorer) and [a game in it](/reference/lichess/game-explorer), [Endgame tablebase](/reference/lichess/tablebase), [Player’s clubs and events](/reference/players/events), [Titled players](/reference/chesscom/titled), [Leaderboards](/reference/chesscom/leaderboards), [Streamers](/reference/chesscom/streamers), and Chess.com’s [daily](/reference/chesscom/puzzle-daily) and [random](/reference/chesscom/puzzle-random) puzzles |
 | Jobs | 60 an hour | `RATE_LIMIT_JOBS` | `POST` requests |
 
 Set a limit to `0` to turn it off. Limits are counted in memory, so they start again when the server restarts.

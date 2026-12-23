@@ -80,9 +80,15 @@ async function run(ctx: JobContext, job: Job, shouldStop: () => boolean, onProgr
 
 export async function runJob(ctx: JobContext, job: Job): Promise<void> {
   const { db } = ctx
-  let cancelled = false
-  const timer = setInterval(() => { if (!heartbeat(db, job.id)) cancelled = true }, HEARTBEAT_MS)
-  const shouldStop = () => cancelled || ctx.stopping()
+  let state: ReturnType<typeof heartbeat> = 'running'
+  const timer = setInterval(() => {
+    try {
+      if (state === 'running') state = heartbeat(db, job.id, job.attempts)
+    } catch (error) {
+      console.error(error) // the database was busy: the next one tries again
+    }
+  }, HEARTBEAT_MS)
+  const shouldStop = () => state !== 'running' || ctx.stopping()
   let last = 0
   const onProgress = (stage: string, done: number, total: number) => {
     if (done < total && Date.now() - last < 500) return
@@ -91,11 +97,13 @@ export async function runJob(ctx: JobContext, job: Job): Promise<void> {
   }
   try {
     const result = await run(ctx, job, shouldStop, onProgress)
-    if (cancelled || !heartbeat(db, job.id)) finishJob(db, job.id, 'cancelled')
+    if (state === 'running') state = heartbeat(db, job.id, job.attempts)
+    if (state === 'lost') return // another worker's now, or already given up
+    if (state === 'stop') finishJob(db, job.id, 'cancelled')
     else if (ctx.stopping()) releaseJob(db, job.id)
     else finishJob(db, job.id, 'done', { result })
   } catch (error) {
-    finishJob(db, job.id, 'failed', { error: error instanceof Error ? error.message : String(error) })
+    if (heartbeat(db, job.id, job.attempts) !== 'lost') finishJob(db, job.id, 'failed', { error: error instanceof Error ? error.message : String(error) })
   } finally {
     clearInterval(timer)
   }

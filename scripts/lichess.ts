@@ -58,6 +58,17 @@ if ((outside.startsWith('..') || isAbsolute(outside)) && !('force' in flags)) {
   process.exit(1)
 }
 
+/** A flag that must be a whole number above 0. */
+function countFlag(name: string): number | undefined {
+  if (!(name in flags)) return undefined
+  const value = Number(flags[name])
+  if (Number.isInteger(value) && value > 0) return value
+  console.error(`--${name} must be a whole number above 0, such as --${name}=1000.`)
+  process.exit(1)
+}
+const limit = countFlag('limit')
+const workers = countFlag('workers')
+
 const db = createLichessDb(LICHESS_DB_PATH)
 const progress = (text: string) => process.stdout.write(`\r  ${text}   `)
 if (command === 'openings') {
@@ -73,9 +84,9 @@ if (command === 'openings') {
 } else {
   const r = await importEvals(db, flags.file ?? EVALS_URL, {
     workDir: join(dirname(LICHESS_DB_PATH), 'evals-work'),
-    limit: flags.limit ? Number(flags.limit) : undefined,
+    limit,
     partial: 'partial' in flags,
-    workers: flags.workers ? Number(flags.workers) : undefined,
+    workers,
     onProgress: (stage, done) => progress(`${stage}: ${done.toLocaleString()} positions`)
   })
   console.log(`\n${r.positions.toLocaleString()} positions (${r.withTwoLines.toLocaleString()} with two ranked moves, ${r.skipped} unusable).`)

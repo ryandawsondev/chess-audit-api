@@ -27,15 +27,23 @@ export interface MaiaRequest {
 
 export class MaiaError extends Error {}
 
+/** One run of the Python process, with what was asked of it. */
+interface Helper {
+  child: ChildProcess
+  ready: Promise<void>
+  waiting: Map<number, { resolve: (r: MaiaReply) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }>
+  /** Speeds whose model has been loaded. */
+  warm: Set<string>
+}
+
 export class Maia {
   private readonly command: string
   private readonly args: string[]
-  private child: ChildProcess | null = null
-  private ready: Promise<void> | null = null
+  private helper: Helper | null = null
   private nextId = 1
-  private readonly waiting = new Map<number, { resolve: (r: MaiaReply) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }>()
+  /** Requests being answered: the helper is idle when there are none. */
+  private asking = 0
   private idle: ReturnType<typeof setTimeout> | undefined
-  private warm = new Set<string>()
 
   /** `command` and `args` start the helper, e.g. python -I src/engine/maia2_server.py <models>. */
   constructor(command: string, args: string[]) {
@@ -43,67 +51,78 @@ export class Maia {
     this.args = args
   }
 
-  private start(): Promise<void> {
-    if (this.ready) return this.ready
+  private start(): Helper {
+    if (this.helper) return this.helper
     const child = spawn(this.command, this.args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
-    this.child = child
+    const waiting: Helper['waiting'] = new Map()
     let stderr = ''
     child.stderr!.on('data', (d) => { stderr = (stderr + d).slice(-2000) })
-    this.ready = new Promise<void>((resolve, reject) => {
+    const ready = new Promise<void>((resolve, reject) => {
+      /** This helper is of no more use: the next request starts another. */
+      const over = (error: MaiaError) => {
+        clearTimeout(starting)
+        if (this.helper === helper) this.helper = null
+        reject(error)
+        for (const p of waiting.values()) { clearTimeout(p.timer); p.reject(error) }
+        waiting.clear()
+      }
+      const starting = setTimeout(() => {
+        over(new MaiaError('Maia-2 took too long to start.'))
+        child.kill()
+      }, FIRST_TIMEOUT_MS)
       const lines = createInterface({ input: child.stdout! })
       lines.on('line', (line) => {
         let msg: { ready?: boolean; id?: number; error?: string } & Partial<MaiaReply>
         try { msg = JSON.parse(line) } catch { return }
-        if (msg.ready) return resolve()
-        const pending = this.waiting.get(msg.id ?? -1)
+        if (msg.ready) { clearTimeout(starting); return resolve() }
+        const pending = waiting.get(msg.id ?? -1)
         if (!pending) return
-        this.waiting.delete(msg.id!)
+        waiting.delete(msg.id!)
         clearTimeout(pending.timer)
         if (msg.error) pending.reject(new MaiaError(msg.error))
         else pending.resolve({ moves: msg.moves!, white_score: msg.white_score! })
       })
-      child.on('error', (e) => reject(new MaiaError(`Maia-2 could not start: ${e.message}`)))
-      child.on('exit', (code) => {
-        const error = new MaiaError(`Maia-2 stopped (code ${code}). ${stderr.trim().split('\n').at(-1) ?? ''}`.trim())
-        reject(error)
-        for (const p of this.waiting.values()) { clearTimeout(p.timer); p.reject(error) }
-        this.waiting.clear()
-        this.child = null
-        this.ready = null
-        this.warm.clear()
-      })
+      child.on('error', (e) => over(new MaiaError(`Maia-2 could not start: ${e.message}`)))
+      child.stdin!.on('error', () => {}) // it has stopped, which `exit` reports
+      child.on('exit', (code) => over(new MaiaError(`Maia-2 stopped (code ${code}). ${stderr.trim().split('\n').at(-1) ?? ''}`.trim())))
     })
-    return this.ready
+    const helper: Helper = { child, ready, waiting, warm: new Set() }
+    this.helper = helper
+    return helper
   }
 
   async ask(request: MaiaRequest): Promise<MaiaReply> {
     clearTimeout(this.idle)
+    this.asking++
     try {
-      await this.start()
+      const helper = this.start()
+      await helper.ready
       const id = this.nextId++
-      const timeout = this.warm.has(request.speed) ? TIMEOUT_MS : FIRST_TIMEOUT_MS
+      const timeout = helper.warm.has(request.speed) ? TIMEOUT_MS : FIRST_TIMEOUT_MS
       const reply = await new Promise<MaiaReply>((resolve, reject) => {
         const timer = setTimeout(() => {
-          this.waiting.delete(id)
+          helper.waiting.delete(id)
           reject(new MaiaError('Maia-2 took too long to answer.'))
-          this.child?.kill()
+          helper.child.kill()
         }, timeout)
-        this.waiting.set(id, { resolve, reject, timer })
-        this.child!.stdin!.write(JSON.stringify({ id, ...request }) + '\n')
+        helper.waiting.set(id, { resolve, reject, timer })
+        helper.child.stdin!.write(JSON.stringify({ id, ...request }) + '\n')
       })
-      this.warm.add(request.speed)
+      helper.warm.add(request.speed)
       return reply
     } finally {
-      this.idle = setTimeout(() => this.close(), IDLE_MS)
-      this.idle.unref()
+      clearTimeout(this.idle)
+      if (--this.asking === 0) {
+        this.idle = setTimeout(() => this.close(), IDLE_MS)
+        this.idle.unref()
+      }
     }
   }
 
   close(): void {
     clearTimeout(this.idle)
-    this.child?.stdin?.end()
-    this.child?.kill()
-    this.child = null
-    this.ready = null
+    this.helper?.child.stdin?.end()
+    this.helper?.child.kill()
+    this.helper = null
   }
 }

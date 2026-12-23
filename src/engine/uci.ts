@@ -57,6 +57,11 @@ export function killAllEngines(): void {
   for (const engine of liveEngines) engine.kill()
 }
 
+/** Allowed for an engine to start. */
+const START_TIMEOUT_MS = 30_000
+/** Allowed for a search: 15 s, and a second more for every 100,000 nodes. An engine that takes longer has hung. */
+export const searchTimeoutMs = (nodes: number) => 15_000 + nodes / 100
+
 export function liveEngineCount(): number {
   return liveEngines.size
 }
@@ -102,12 +107,14 @@ export class UciEngine {
   static async start(options: EngineOptions): Promise<UciEngine> {
     const proc = spawn(options.path, [], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
     const engine = new UciEngine(proc, 'stockfish')
+    const timer = setTimeout(() => engine.kill(), START_TIMEOUT_MS)
     // Writing to an engine that died raises EPIPE on stdin; the exit handler reports it instead.
     proc.stdin.on('error', () => {})
     let idLines: string[]
     try {
       idLines = await engine.command('uci', (line) => line === 'uciok')
     } catch (error) {
+      clearTimeout(timer)
       engine.kill()
       throw error
     }
@@ -121,6 +128,8 @@ export class UciEngine {
     } catch (error) {
       engine.kill()
       throw error
+    } finally {
+      clearTimeout(timer)
     }
     return engine
   }

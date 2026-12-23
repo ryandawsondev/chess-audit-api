@@ -10,7 +10,7 @@ import { phaseAt } from '../engine/divider.ts'
 import { evaluationsOf, isCovered, moveScore, NODES, stockfishEvaluations, topMoves, type EvaluationSource } from '../engine/evaluations.ts'
 import { MaiaError } from '../engine/maia.ts'
 import { fenKey, positionKey, terminalState } from '../engine/replay.ts'
-import { buildEventFilter, NEWEST } from '../games/filter.ts'
+import { buildEventFilter, NEWEST, PLAYED } from '../games/filter.ts'
 import { deletePlayer, outcomeOf, type Site } from '../games/store.ts'
 import { activeJobsFor, activeJobsForEvent, cancelJob, enqueue, getJob, listJobs, type Job, type JobKind, type JobParams } from '../jobs/queue.ts'
 import { addCallback, callbackProblem, presentJob } from '../jobs/callbacks.ts'
@@ -214,7 +214,7 @@ async function playerMoves(ctx: AppContext, { args }: Request): Promise<Api.Play
     JOIN game_positions gp ON gp.game_id = r.game_id AND gp.ply = r.ply
     JOIN games g ON g.id = r.game_id JOIN player_games pg ON pg.game_id = g.id
     LEFT JOIN moves m ON m.game_id = g.id AND m.ply = r.ply + 1
-    WHERE ${filter.where} AND lower(g.${colour}_username) = $username`).all({ ...filter.params, position: positionKey(key) })
+    WHERE ${filter.where} AND ${PLAYED} AND lower(g.${colour}_username) = $username`).all({ ...filter.params, position: positionKey(key) })
   type Played = Api.Results & { last_played: number; spent: number[]; win: WinChances }
   const total = results()
   const all = new WinChances()
@@ -249,7 +249,7 @@ function game(ctx: AppContext, { base, args }: Request): Api.Game {
   const g = gameRow(ctx, args.id)
   return {
     ...gameSummary(base, g),
-    final_fen: String(g.final_fen),
+    final_fen: (g.final_fen as string | null) ?? undefined,
     ...extras(ctx, g, args),
     moves: movesOf(ctx, g, plyRange(args), (args.include ?? '').split(',').includes('fens'))
   }

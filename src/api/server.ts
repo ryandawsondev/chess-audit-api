@@ -123,7 +123,12 @@ export function createApi(ctx: AppContext, options: ServerOptions = {}): Server 
     }
     res.setHeader('Vary', 'Origin')
 
-    const url = new URL(req.url ?? '/', host)
+    let url: URL
+    try {
+      url = req.url?.startsWith('/') ? new URL(host + req.url) : new URL(req.url ?? '/', host) // `//x` alone would name another server
+    } catch {
+      throw new HttpError(400, 'The address or the Host header is not valid.')
+    }
     const path = url.pathname.replace(/(.)\/$/, '$1')
     const matches = routes.map((route) => ({ route, match: route.regex.exec(path) })).filter((m) => m.match !== null)
     if (!matches.length) throw new HttpError(404, `There is no endpoint at ${path}.`)

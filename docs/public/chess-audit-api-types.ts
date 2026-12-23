@@ -175,7 +175,8 @@ export interface GameMove {
 }
 
 export interface Game extends GameSummary {
-  final_fen: string
+  /** Where the game ended. Missing for a variant game whose site didn't say. */
+  final_fen?: string
   moves: GameMove[]
 }
 
@@ -599,6 +600,7 @@ export interface MoveScore {
   /**
    * `ranked_line`: the position's preferred search ranked this move, so it is scored by the same
    * search as the best move. `next_position`: the preferred search of the position after it, turned round.
+   * Either way `mate` counts from before the move.
    */
   from: 'ranked_line' | 'next_position'
   /** 1 for the engine's best move. `ranked_line` only. */

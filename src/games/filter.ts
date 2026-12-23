@@ -11,6 +11,8 @@ export interface GameFilter { where: string; params: Record<string, SqlValue> }
 
 /** The result code of the player whose game it is. */
 export const MY_RESULT = 'CASE WHEN lower(g.white_username) = pg.username THEN g.white_result ELSE g.black_result END'
+/** Leaves out aborted games, which nobody won, drew or lost. */
+export const PLAYED = `(${MY_RESULT}) IS NOT 'aborted'`
 /** The order `last` and the lists count games in: newest first. */
 export const NEWEST = 'pg.end_time DESC, pg.game_id DESC'
 

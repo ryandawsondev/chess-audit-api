@@ -148,18 +148,26 @@ export async function syncLichessPlayer(db: Db, rawUsername: string, options: Li
 
   if (options.profileOnly) return { games_stored: 0 }
 
-  // Carry on after the newest game stored (of those before `until`), unless asked to start again.
+  // Carry on where the last download got to, unless asked to start again or for games it doesn't cover.
   const until = options.until ? Date.UTC(Number(options.until.slice(0, 4)), Number(options.until.slice(5, 7))) - 1 : null
-  const newest = db.prepare("SELECT MAX(end_time) AS t FROM player_games WHERE site = 'lichess' AND username = ? AND end_time <= ?")
-    .get(username, until === null ? Number.MAX_SAFE_INTEGER : Math.floor(until / 1000))!.t as number | null
   const sinceMonth = options.since ? Date.UTC(Number(options.since.slice(0, 4)), Number(options.since.slice(5, 7)) - 1) : 0
-  const since = Math.max(sinceMonth, options.full || newest === null ? 0 : newest * 1000)
+  const kept = db.prepare('SELECT from_ms, to_ms FROM lichess_downloads WHERE username = ?').get(username) as { from_ms: number; to_ms: number } | undefined
+  const carriesOn = !options.full && kept !== undefined && sinceMonth >= kept.from_ms && sinceMonth <= kept.to_ms
+  const since = carriesOn ? kept.to_ms : sinceMonth
+  /** Games up to `to` are stored: what this download covers, joined to what the last one did where they meet. */
+  const covered = (to: number) => {
+    const joins = kept !== undefined && since <= kept.to_ms && to >= kept.from_ms
+    db.prepare('INSERT OR REPLACE INTO lichess_downloads (username, from_ms, to_ms) VALUES (?, ?, ?)')
+      .run(username, joins ? Math.min(since, kept.from_ms) : since, joins ? Math.max(to, kept.to_ms) : to)
+  }
   const already = Number(db.prepare("SELECT COUNT(*) AS n FROM player_games WHERE site = 'lichess' AND username = ?").get(username)!.n)
-  const total = Math.max(0, (count?.all ?? 0) - (options.full ? 0 : already))
-  const query = new URLSearchParams({ since: String(since), sort: 'dateAsc', pgnInJson: 'true', clocks: 'true', opening: 'true', finished: 'true', moves: 'true', tags: 'true', evals: 'false', ...(until === null ? {} : { until: String(until) }) })
+  const total = Math.max(0, (count?.all ?? 0) - (carriesOn ? already : 0))
+  const query = new URLSearchParams({ since: String(since), sort: 'dateAsc', pgnInJson: 'true', clocks: 'true', opening: 'true', finished: 'true', moves: 'true', tags: 'true', evals: 'false', lastFen: 'true', ...(until === null ? {} : { until: String(until) }) })
 
   let stored = 0
-  await withLichessTurn(db, 120_000, async (turn) => {
+  let newest = since
+  // Everything asked for may be stored already.
+  if (until === null || since <= until) await withLichessTurn(db, 120_000, async (turn) => {
     const controller = new AbortController()
     let idle = setTimeout(() => controller.abort(), IDLE_MS)
     let res: Response
@@ -178,7 +186,13 @@ export async function syncLichessPlayer(db: Db, rawUsername: string, options: Li
     }
     let batch: NormalizedGame[] = []
     const flush = () => {
-      transaction(db, () => { for (const g of batch) storeGame(db, 'lichess', username, g) })
+      transaction(db, () => {
+        for (const g of batch) {
+          storeGame(db, 'lichess', username, g)
+          newest = Math.max(newest, g.endTime * 1000)
+        }
+        covered(newest)
+      })
       stored += batch.length
       batch = []
       options.onProgress?.(Math.min(stored, total), Math.max(total, stored))
@@ -206,7 +220,9 @@ export async function syncLichessPlayer(db: Db, rawUsername: string, options: Li
       if (!options.shouldStop?.()) take(buffered + decoder.decode())
       if (batch.length) flush()
     } catch (error) {
-      if (batch.length) flush() // keep what arrived; the next download carries on after it
+      try {
+        if (batch.length) flush() // keep what arrived; the next download carries on after it
+      } catch { /* the first error says what went wrong */ }
       if (controller.signal.aborted) throw new LichessError('The download from Lichess stalled.', null)
       throw error
     } finally {

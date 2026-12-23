@@ -8,7 +8,7 @@ Every game that matches, in one file, oldest first unless `order=newest`. Takes 
 
 ## Response
 
-A file, as `application/x-chess-pgn` or `text/csv`, with a `Content-Disposition` header naming it.
+A file, as `application/x-chess-pgn`, `text/csv` or `application/x-ndjson`, with a `Content-Disposition` header naming it.
 
 | Field | Type | Description |
 | --- | --- | --- |

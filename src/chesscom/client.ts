@@ -9,6 +9,9 @@
 
 export const API_BASE = 'https://api.chess.com/pub'
 
+/** The longest wait for a "Retry-After", so a job can't be held up for hours. */
+const MAX_WAIT_MS = 60_000
+
 export interface PubApiClientOptions {
   userAgent: string
   baseUrl?: string
@@ -87,8 +90,11 @@ export class PubApiClient {
       this.requestCount++
 
       let response: Response
+      let text = ''
       try {
         response = await fetch(url, { headers, signal: AbortSignal.timeout(this.timeoutMs) })
+        // Read here, so a reply cut off half way is asked for again too.
+        text = await response.text()
       } catch (error) {
         if (attempt < this.maxRetries) {
           await sleep(this.retryDelayMs * 2 ** attempt)
@@ -99,16 +105,14 @@ export class PubApiClient {
 
       const retryable = response.status === 429 || response.status >= 500
       if (retryable && attempt < this.maxRetries) {
-        await response.body?.cancel()
         const retryAfter = Number(response.headers.get('retry-after'))
-        await sleep(retryAfter > 0 ? retryAfter * 1000 : this.retryDelayMs * 2 ** attempt)
+        await sleep(retryAfter > 0 ? Math.min(retryAfter * 1000, MAX_WAIT_MS) : this.retryDelayMs * 2 ** attempt)
         continue
       }
 
       const newEtag = response.headers.get('etag')
       if (response.status === 304) return { notModified: true, etag: newEtag ?? etag }
 
-      const text = await response.text()
       if (!response.ok) {
         throw new PubApiError(response.status, url, readMessage(text, response.status))
       }

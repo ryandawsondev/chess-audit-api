@@ -212,12 +212,19 @@ export async function importEvals(db: Db, source: string, options: EvalImportOpt
   const pending = new Set<Promise<void>>()
   let nextId = 0
   const failure: { error: unknown } = { error: null }
+  /** Remember what went wrong, and wake whatever waits for a worker that may never come back. */
+  const fail = (error: unknown) => {
+    failure.error ??= error
+    for (const wake of waiting.splice(0)) wake()
+  }
+  for (const s of streams) s.on('error', fail)
   const send = async (text: Buffer) => {
-    while (!idle.length) await new Promise<void>((resolve) => waiting.push(resolve))
+    while (!idle.length && !failure.error) await new Promise<void>((resolve) => waiting.push(resolve))
+    if (failure.error) throw failure.error
     const worker = idle.pop()!
     const id = nextId++
     const done = new Promise<void>((resolve) => {
-      const onError = (error: unknown) => { failure.error ??= error; resolve() }
+      const onError = (error: unknown) => { fail(error); resolve() }
       worker.once('error', onError)
       worker.once('message', async (reply: WorkerReply) => {
         worker.off('error', onError)
@@ -231,7 +238,7 @@ export async function importEvals(db: Db, source: string, options: EvalImportOpt
           skipped += reply.skipped
           options.onProgress?.('reading', positions)
         } catch (error) {
-          failure.error ??= error
+          fail(error)
         }
         idle.push(worker)
         waiting.shift()?.()
@@ -266,8 +273,11 @@ export async function importEvals(db: Db, source: string, options: EvalImportOpt
   await Promise.all(workers.map((w) => w.terminate()))
   if (failure.error) throw failure.error
   await Promise.all(streams.map((s) => new Promise((resolve) => s.end(resolve))))
+  if (failure.error) throw failure.error
 
   // ---- Pass 2: sort each bucket, append in key order ----
+  // Not imported until the end: a failure from here on leaves only part of the table.
+  db.exec("DELETE FROM meta WHERE key = 'evals'")
   db.exec('DROP TABLE IF EXISTS evals')
   db.exec(EVALS_TABLE)
   db.exec('PRAGMA cache_size = -512000; PRAGMA synchronous = OFF;')

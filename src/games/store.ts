@@ -55,6 +55,17 @@ export interface NormalizedGame {
   moves: { ply: number; color: Colour; san: string; clockMs: number | null; spentMs: number | null }[]
 }
 
+/** The start can be set up on a normal board. Some Lichess variants' can't: Horde has no white king. */
+function canStart(initialFen: string | null): boolean {
+  if (!initialFen) return true
+  try {
+    new Chess(initialFen)
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** Every position of a game, the start included, with the move played from it. Stops at a move that can't be read. */
 export function gamePositions(sans: string[], initialFen: string | null): { key: bigint; move: string | null }[] {
   const chess = new Chess(initialFen && initialFen !== STANDARD_START ? initialFen : STANDARD_START)
@@ -74,10 +85,11 @@ export function gamePositions(sans: string[], initialFen: string | null): { key:
   return out
 }
 
-function finalFen(sans: string[], initialFen: string | null): string {
+/** Where a standard game ended. Null if a move can't be read. */
+function finalFen(sans: string[], initialFen: string | null): string | null {
   const chess = new Chess(initialFen && initialFen !== STANDARD_START ? initialFen : STANDARD_START)
   for (const san of sans) {
-    try { chess.move(san) } catch { break }
+    try { chess.move(san) } catch { return null }
   }
   return chess.fen()
 }
@@ -89,9 +101,12 @@ function finalFen(sans: string[], initialFen: string | null): string {
  */
 export function storeGame(db: Db, site: Site, username: string | null, game: NormalizedGame): string {
   const known = db.prepare('SELECT id FROM games WHERE url = ? AND id <> ? LIMIT 1').get(game.url, game.id)
-  const g = known ? { ...game, id: String(known.id) } : game
+  const g = known ? { ...game, id: String(known.id) } : { ...game }
+  // A standard game from a start that can't be set up can't be replayed or analysed either.
+  if (g.rules === 'chess' && !canStart(g.initialFen)) g.rules = 'fromPosition'
   const sans = g.moves.map((m) => m.san)
   const existing = db.prepare('SELECT ply_count FROM games WHERE id = ?').get(g.id)
+  const sameMoves = existing !== undefined && Number(existing.ply_count) === g.plyCount
   db.prepare(`
     INSERT INTO games (
       id, site, url, end_time, time_control, time_class, rules, rated,
@@ -106,6 +121,7 @@ export function storeGame(db: Db, site: Site, username: string | null, game: Nor
       white_accuracy = COALESCE(excluded.white_accuracy, games.white_accuracy),
       black_accuracy = COALESCE(excluded.black_accuracy, games.black_accuracy),
       termination = excluded.termination, pgn = excluded.pgn,
+      final_fen = COALESCE(excluded.final_fen, games.final_fen),
       updated_at = CASE WHEN (games.white_result, games.black_result, games.white_rating, games.black_rating, games.termination, games.pgn)
           IS NOT (excluded.white_result, excluded.black_result, excluded.white_rating, excluded.black_rating, excluded.termination, excluded.pgn)
         OR (excluded.white_accuracy IS NOT NULL AND excluded.white_accuracy IS NOT games.white_accuracy)
@@ -115,16 +131,22 @@ export function storeGame(db: Db, site: Site, username: string | null, game: Nor
     g.id, site, g.url, g.endTime, g.timeControl, g.timeClass, g.rules, g.rated === null ? null : Number(g.rated),
     g.white.username, g.white.rating, g.white.result, g.white.accuracy,
     g.black.username, g.black.rating, g.black.result, g.black.accuracy,
-    g.eco, g.openingUrl, g.openingName, g.termination, g.plyCount, g.initialFen, g.finalFen ?? finalFen(sans, g.initialFen),
+    g.eco, g.openingUrl, g.openingName, g.termination, g.plyCount, g.initialFen, g.finalFen ?? (g.rules === 'chess' ? finalFen(sans, g.initialFen) : null),
     g.tournament, g.match, g.pgn, Date.now()
   )
   if (username !== null) {
     db.prepare('INSERT OR IGNORE INTO player_games (site, username, game_id, end_time, time_class, rules) VALUES (?, ?, ?, ?, ?, ?)')
       .run(site, username, g.id, g.endTime, g.timeClass, g.rules)
   }
+  if (existing && !sameMoves) {
+    // The site has corrected the game: its analysis was of other moves.
+    db.prepare('UPDATE games SET ply_count = ?, final_fen = ?, end_time = ?, analysed_at = NULL WHERE id = ?')
+      .run(g.plyCount, g.finalFen ?? (g.rules === 'chess' ? finalFen(sans, g.initialFen) : null), g.endTime, g.id)
+    db.prepare('UPDATE player_games SET end_time = ? WHERE game_id = ?').run(g.endTime, g.id)
+  }
 
   // A finished game's moves don't change, so a game stored before (by either player) is done.
-  if (existing && Number(existing.ply_count) === g.plyCount) return g.id
+  if (sameMoves) return g.id
   db.prepare('DELETE FROM moves WHERE game_id = ?').run(g.id)
   db.prepare('DELETE FROM game_phases WHERE game_id = ?').run(g.id)
   const insertMove = db.prepare('INSERT INTO moves (game_id, ply, color, san, clock_ms, spent_ms) VALUES (?, ?, ?, ?, ?, ?)')
@@ -148,6 +170,7 @@ export function deletePlayer(db: Db, site: Site, username: string): { games_dele
   let deleted = 0
   for (const id of ids) deleted += Number(orphan.run(id).changes)
   if (site === 'chesscom') db.prepare('DELETE FROM archives WHERE username = ?').run(username)
+  else db.prepare('DELETE FROM lichess_downloads WHERE username = ?').run(username)
   db.prepare('DELETE FROM players WHERE site = ? AND username = ?').run(site, username)
   db.prepare("DELETE FROM jobs WHERE username = ? AND json_extract(params_json, '$.site') = ? AND status NOT IN ('queued', 'running', 'cancelling')").run(username, site)
   return { games_deleted: deleted }
