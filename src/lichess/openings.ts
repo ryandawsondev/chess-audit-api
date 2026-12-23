@@ -8,7 +8,7 @@
  */
 import { Chess } from 'chess.js'
 import { transaction, type Db } from '../db.ts'
-import { fenKey, STANDARD_START } from '../engine/replay.ts'
+import { fenKey, positionKey, STANDARD_START } from '../engine/replay.ts'
 import { lichessUserAgent } from './http.ts'
 
 /** Pinned so an import is reproducible; bump to take newer names. */
@@ -102,24 +102,68 @@ export function hasOpenings(db: Db): boolean {
   return db.prepare('SELECT 1 FROM opening_positions LIMIT 1').get() !== undefined
 }
 
+/** How a game's opening is named: by the last named position before it left the list, or the last it reached at all. */
+export type OpeningRule = 'book' | 'last'
+
+export interface NamedOpening { eco: string; name: string; ply: number }
+
+interface OpeningIndex {
+  /** Every position on a named line, by positionKey, with its name if a line ends there. */
+  positions: Map<bigint, { eco: string; name: string } | null>
+  /** The position each opening is known by: where its shortest line ends. */
+  usual: Map<string, string>
+  /** Half-moves in the longest line. */
+  longest: number
+}
+
+const indexes = new WeakMap<Db, OpeningIndex>()
+
+/** The openings list in memory, read once: naming a game looks up dozens of positions. */
+export function openingIndex(db: Db): OpeningIndex {
+  const kept = indexes.get(db)
+  if (kept) return kept
+  const index: OpeningIndex = { positions: new Map(), usual: new Map(), longest: 0 }
+  const rows = db.prepare('SELECT fen_key, eco, name, ply FROM opening_positions ORDER BY ply, eco, name, fen_key').all()
+  for (const r of rows) {
+    index.positions.set(positionKey(String(r.fen_key)), r.name === null ? null : { eco: String(r.eco), name: String(r.name) })
+    index.longest = Math.max(index.longest, Number(r.ply))
+    if (r.name !== null && !index.usual.has(String(r.name))) index.usual.set(String(r.name), String(r.fen_key))
+  }
+  // A family with no line of its own is known by its shortest variation.
+  for (const r of rows) {
+    if (r.name === null) continue
+    const family = openingFamily(String(r.name))
+    if (!index.usual.has(family)) index.usual.set(family, String(r.fen_key))
+  }
+  indexes.set(db, index)
+  return index
+}
+
+/** "Sicilian Defense: Najdorf Variation" -> "Sicilian Defense". */
+export const openingFamily = (name: string) => name.split(': ')[0]
+
+const START_KEY = positionKey(fenKey(STANDARD_START))
+
 /**
- * Which moves of a game are book: `positions` are the game's fen_keys from ply 0. Returns how many
- * moves from the start are book (0 if the game didn't start from the standard position).
+ * Which moves of a game are book: `keys` are its positions' keys from ply 0. Returns how many moves
+ * from the start are book (0 if the game didn't start from the standard position).
  */
-export function bookLength(db: Db, positions: string[]): number {
-  if (positions[0] !== fenKey(STANDARD_START)) return 0
-  const lookup = db.prepare('SELECT 1 FROM opening_positions WHERE fen_key = ?')
+export function bookLength(index: OpeningIndex, keys: bigint[]): number {
+  if (keys[0] !== START_KEY) return 0
   let n = 0
-  while (n + 1 < positions.length && lookup.get(positions[n + 1])) n++
+  while (n + 1 < keys.length && index.positions.has(keys[n + 1])) n++
   return n
 }
 
-/** The name of the opening played: the last named position on the book stretch, as the chess-openings README suggests. */
-export function openingName(db: Db, positions: string[]): { eco: string; name: string } | null {
-  const lookup = db.prepare('SELECT eco, name FROM opening_positions WHERE fen_key = ? AND name IS NOT NULL')
-  for (let i = positions.length - 1; i > 0; i--) {
-    const r = lookup.get(positions[i])
-    if (r) return { eco: String(r.eco), name: String(r.name) }
+/**
+ * The name of the opening played. `book`: the last named position on the book stretch, as the
+ * chess-openings README suggests. `last`: the last named position reached, even after leaving book,
+ * looking as far as the longest line goes.
+ */
+export function nameOpening(index: OpeningIndex, keys: bigint[], rule: OpeningRule): NamedOpening | null {
+  for (let ply = rule === 'book' ? bookLength(index, keys) : Math.min(keys.length - 1, index.longest); ply > 0; ply--) {
+    const named = index.positions.get(keys[ply])
+    if (named) return { ...named, ply }
   }
   return null
 }

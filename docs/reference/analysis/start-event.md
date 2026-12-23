@@ -2,7 +2,7 @@
 
 Analyse the games of a downloaded tournament or match.
 
-Like [analysing a player’s games](./start-player), for the standard games of a [downloaded event](../events/sync): its most recent games, newest first, skipping the ones already analysed.
+Like [analysing a player’s games](./start-player), for the standard games of a [downloaded event](../events/sync): its most recent games, newest first, skipping the ones already analysed. `round`, `group`, `board` and `username` choose which of its games.
 
 <Endpoint id="analysis/start-event" />
 
@@ -20,3 +20,11 @@ A [job](/guide/jobs), with status `202 Accepted` and its address in the `Locatio
   "created_at": 1797797522
 }
 ```
+
+## Part of each game
+
+With `from_ply` and `to_ply`, only those positions are evaluated. Both count half-moves played, both ends included: `to_ply=20` is the first 10 moves of each side, and `from_ply=20&to_ply=20` is the one position after them. Unless the range covers the whole game, the game isn't marked analysed. Read what is known with `partial=true` on the [game analysis](/reference/analysis/game). A later analysis of the whole game only searches the rest.
+
+## One engine throughout
+
+Positions Lichess has evaluated aren’t searched, so a game’s scores can come from two places. With `source=stockfish` every position is searched here, analysed games included. Then ask for `source=stockfish` when reading the [analysis](/reference/analysis/game) or the [score loss](/reference/analysis/score-loss).

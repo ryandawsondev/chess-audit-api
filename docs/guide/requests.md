@@ -8,7 +8,7 @@ To make it reachable from other computers, turn on [API keys](./keys) first. The
 
 ## Parameters
 
-Path parameters are part of the address. Everything else goes after the `?`, for `POST` requests too. The one exception is [Evaluate many positions](/reference/analysis/start-batch), whose list of positions is too long for an address and goes in the body as plain text.
+Path parameters are part of the address. Everything else goes after the `?`, for `POST` requests too. The exceptions are [Evaluate many positions](/reference/analysis/start-batch) and [Analyse a list of games](/reference/analysis/start-games), whose lists are too long for an address and go in the body as plain text.
 
 | Rule | Example |
 | --- | --- |
@@ -17,6 +17,31 @@ Path parameters are part of the address. Everything else goes after the `?`, for
 | Unknown parameters are an error, so typos don't pass silently | `?limt=5` gives a `400` |
 | FENs need the board, side, castling and en passant parts. Move counters are optional. Encode spaces as `+` or `%20` | `?fen=8/8/8/4k3/8/8/4P3/4K3+w+-+-` |
 | Times are Unix seconds | `?from=1735689600` |
+
+## Choosing games and positions
+
+Every endpoint about a player's games takes the same filters, so you can ask any of them about the same games:
+
+| Filter | Chooses by |
+| --- | --- |
+| `time_class`, `time_control`, `rules`, `rated` | Kind of game. All but `rated` take several, comma separated |
+| `colour`, `result`, `ending` | The player's colour, how it went, and how it ended, such as `ending=timeout,resigned` |
+| `opponent`, `min_opponent_rating`, `max_opponent_rating` | Who they played |
+| `min_player_rating`, `max_player_rating` | The player's own rating then |
+| `eco`, `fen` | The site's opening code, or a position the game reached |
+| `min_plies`, `max_plies` | Length |
+| `from`, `to`, `analysed`, `analysed_after`, `updated_after` | When it was played, and what has been done with it here |
+| `skip`, `last` | Recent games, counted after every other filter |
+
+`colour=white&last=100` is the latest 100 games with white, and `colour=white&skip=100&last=100` the 100 before those. A few endpoints leave out a filter that makes no sense there, and in the [opening tree](/reference/games/tree) and [moves from a position](/reference/games/moves), `fen` is the position asked about.
+
+Positions in a game are counted in half-moves played: 0 is the start, 1 is after White's first move, and 20 is after 10 moves each. `from_ply` and `to_ply` include both ends, and mean the same when analysing games, reading analyses and counting moves. A move is known by the position it was played from. The one exception is a game's own `moves` list, where `ply` is 1 for the first move.
+
+Endpoints that count moves also take `phases`, `min_clock` and `max_clock` (seconds the mover had left) and `skip_book`.
+
+`include` chooses what a reply contains, comma separated.
+
+`source` chooses whose evaluations to use: `lichess`, `stockfish` for searches made here, or `any`, which prefers Lichess's. Positions Lichess has aren't searched here as well, so for games evaluated by one engine throughout, analyse them with `source=stockfish` too.
 
 ## Errors
 

@@ -1,8 +1,8 @@
 # Top moves
 
-The three best moves in a position.
+The best few moves in a position.
 
-Any legal position where the game isn’t over. Stockfish searches it at 50,000 nodes each time, ranking three moves, which takes about a tenth of a second.
+Any legal position where the game isn’t over. Stockfish searches it each time, ranking `limit` moves, which takes about a tenth of a second at the usual 50,000 nodes. More moves share the same nodes, so ask for more `nodes` with a high `limit`. To compare moves of your own choosing, name them in `moves`: only those are searched.
 
 <Endpoint id="analysis/top-moves" />
 
@@ -13,7 +13,7 @@ Any legal position where the game isn’t over. Stockfish searches it at 50,000 
 | `fen` | string | The position |
 | `side_to_move` | string | `white` or `black` |
 | `source` | string | `lichess` or `stockfish`: where all of the scores come from |
-| `moves` | array | Up to three moves, best first, each with `san`, `uci`, `cp` or `mate` for the side to move, and `depth` |
+| `moves` | array | Up to `limit` moves, best first, each with `san`, `uci`, `cp` or `mate` for the side to move, and `depth` |
 
 ## How the moves are scored
 

@@ -2,7 +2,7 @@
 
 The evaluations from a batch job.
 
-Can be read while the job runs: positions not searched yet have an empty `evaluations` list.
+Can be read while the job runs: positions not searched yet have an empty `evaluations` list. `source` chooses whose evaluations to show.
 
 <Endpoint id="analysis/batch" />
 

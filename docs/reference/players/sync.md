@@ -2,7 +2,7 @@
 
 Fetch a player and their games from Chess.com or Lichess.
 
-Downloads the player’s profile, stats and games. Run it again to pick up new games: only what is new is fetched. The same username on Chess.com and Lichess are different players, kept apart.
+Downloads the player’s profile, stats and games. Run it again to pick up new games: only what is new is fetched. The same username on Chess.com and Lichess are different players, kept apart. `since` and `until` limit it to some months, and `profile_only=true` refreshes the ratings without looking for games.
 
 <Endpoint id="players/sync" />
 

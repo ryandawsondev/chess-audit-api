@@ -2,7 +2,7 @@
 
 chess-audit-api serves these over HTTP from your own computer:
 
-- **Live games** from Chess.com and Lichess: profiles, stats and every game with its moves and clock times, searchable by position, with the moves a player chose from any position, and exports as PGN or CSV. Whole clubs and countries can be downloaded at once.
+- **Live games** from Chess.com and Lichess: profiles, stats and every game with its moves and clock times, searchable by position, with the moves a player chose from any position, and exports as PGN, CSV or NDJSON. Whole clubs and countries can be downloaded at once.
 - **Counts of a player's games**: an opening tree, time spent by phase and clock, score loss in buckets, opponents and head to head, and puzzles from their own positions. Always for their opponents too, as a baseline.
 - **Live tournaments and team matches** from Chess.com, with standings and every game in them.
 - **Engine analysis**: every position of a game evaluated, by Lichess's deep evaluations where they exist and by Stockfish otherwise, with the score of each move played and the game's phases. Deeper searches on request, any position or move, batches of positions, and Maia-2's estimate of what a player of a given rating would play, for one position or every move of a game.

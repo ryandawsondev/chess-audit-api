@@ -111,7 +111,11 @@ export function normalizeLichessGame(g: LichessGame): NormalizedGame {
 
 export interface LichessSyncOptions {
   full?: boolean
+  /** Months, such as 2026-01, both included. */
   since?: string
+  until?: string
+  /** Only the profile and stats, no games. */
+  profileOnly?: boolean
   onProgress?: (done: number, total: number) => void
   shouldStop?: () => boolean
   fetchImpl?: typeof fetch
@@ -142,13 +146,17 @@ export async function syncLichessPlayer(db: Db, rawUsername: string, options: Li
     ON CONFLICT (site, username) DO UPDATE SET profile_json = excluded.profile_json, stats_json = excluded.stats_json`)
     .run(username, JSON.stringify(profile), JSON.stringify({ perfs: withoutCorrespondence(perfs ?? {}), count: count ?? {} }))
 
-  // Carry on after the newest game stored, unless asked to start again.
-  const newest = db.prepare("SELECT MAX(end_time) AS t FROM player_games WHERE site = 'lichess' AND username = ?").get(username)!.t as number | null
+  if (options.profileOnly) return { games_stored: 0 }
+
+  // Carry on after the newest game stored (of those before `until`), unless asked to start again.
+  const until = options.until ? Date.UTC(Number(options.until.slice(0, 4)), Number(options.until.slice(5, 7))) - 1 : null
+  const newest = db.prepare("SELECT MAX(end_time) AS t FROM player_games WHERE site = 'lichess' AND username = ? AND end_time <= ?")
+    .get(username, until === null ? Number.MAX_SAFE_INTEGER : Math.floor(until / 1000))!.t as number | null
   const sinceMonth = options.since ? Date.UTC(Number(options.since.slice(0, 4)), Number(options.since.slice(5, 7)) - 1) : 0
   const since = Math.max(sinceMonth, options.full || newest === null ? 0 : newest * 1000)
   const already = Number(db.prepare("SELECT COUNT(*) AS n FROM player_games WHERE site = 'lichess' AND username = ?").get(username)!.n)
   const total = Math.max(0, (count?.all ?? 0) - (options.full ? 0 : already))
-  const query = new URLSearchParams({ since: String(since), sort: 'dateAsc', pgnInJson: 'true', clocks: 'true', opening: 'true', finished: 'true', moves: 'true', tags: 'true', evals: 'false' })
+  const query = new URLSearchParams({ since: String(since), sort: 'dateAsc', pgnInJson: 'true', clocks: 'true', opening: 'true', finished: 'true', moves: 'true', tags: 'true', evals: 'false', ...(until === null ? {} : { until: String(until) }) })
 
   let stored = 0
   await withLichessTurn(db, 120_000, async (turn) => {

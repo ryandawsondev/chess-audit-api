@@ -2,7 +2,7 @@
 
 The clubs, tournaments and team matches a Chess.com player is in.
 
-Read from Chess.com when asked, for any player, downloaded or not. Each club, tournament and match comes with its address in this API, to [download its members](./group-sync) or [download the event](../events/sync), and whether that has been done. Daily tournaments and daily team matches are left out, since daily games aren’t supported, except tournaments in progress: Chess.com doesn’t say what kind those are. Chess.com only: Lichess doesn’t publish these for other players.
+Read from Chess.com when asked, for any player, downloaded or not. Each club, tournament and match comes with its address in this API, to [download its members](./group-sync) or [download the event](../events/sync), and whether that has been done. Daily tournaments and daily team matches are left out, since daily games aren’t supported, except tournaments in progress: Chess.com doesn’t say what kind those are. Chess.com only: Lichess doesn’t publish these for other players. `include` leaves out lists you don’t need, which also saves asking Chess.com for them.
 
 <Endpoint id="players/events" />
 

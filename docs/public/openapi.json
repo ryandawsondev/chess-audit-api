@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "chess-audit-api",
-    "version": "0.6.0",
+    "version": "0.7.0",
     "description": "Chess.com and Lichess games, engine analysis and Lichess data. Evaluations are given as the engines produced them, with no judgement of the moves.",
     "license": {
       "name": "Data: see /sources in the docs"
@@ -86,6 +86,30 @@
             }
           },
           {
+            "name": "until",
+            "in": "query",
+            "required": false,
+            "description": "Only games up to this month, as YYYY-MM",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\d{4}-(0[1-9]|1[0-2]))$"
+            }
+          },
+          {
+            "name": "profile_only",
+            "in": "query",
+            "required": false,
+            "description": "Only the profile and ratings, no games",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "default": "false"
+            }
+          },
+          {
             "name": "full",
             "in": "query",
             "required": false,
@@ -154,6 +178,16 @@
                 "chesscom",
                 "lichess"
               ]
+            }
+          },
+          {
+            "name": "username",
+            "in": "query",
+            "required": false,
+            "description": "Only usernames with this in them",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[\\w-]{1,50})$"
             }
           }
         ],
@@ -390,6 +424,27 @@
               "type": "string",
               "pattern": "^(?:[\\w-]{1,50})$"
             }
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "description": "Which lists to read, comma separated. The others are left empty",
+            "schema": {
+              "type": "string",
+              "pattern": "^(clubs|tournaments|matches)(,(clubs|tournaments|matches))*$",
+              "default": "clubs,tournaments,matches"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "description": "Only tournaments and matches in these states, comma separated",
+            "schema": {
+              "type": "string",
+              "pattern": "^(in_progress|registered|finished)(,(in_progress|registered|finished))*$"
+            }
           }
         ],
         "responses": {
@@ -467,15 +522,40 @@
             }
           },
           {
+            "name": "downloaded",
+            "in": "query",
+            "required": false,
+            "description": "Only members who are, or are not, downloaded already",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "How many players to download, most active first, up to 1000",
+            "description": "How many players to download, most active first, up to 1000. 0 only reads the member list",
             "schema": {
               "type": "integer",
-              "minimum": 1,
+              "minimum": 0,
               "maximum": 1000,
               "default": 100
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "description": "Members to pass over first, of those the other options leave",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000000,
+              "default": 0
             }
           },
           {
@@ -483,6 +563,16 @@
             "in": "query",
             "required": false,
             "description": "Each player: only games from this month on, as YYYY-MM",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\d{4}-(0[1-9]|1[0-2]))$"
+            }
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "required": false,
+            "description": "Each player: only games up to this month, as YYYY-MM",
             "schema": {
               "type": "string",
               "pattern": "^(?:\\d{4}-(0[1-9]|1[0-2]))$"
@@ -616,6 +706,26 @@
                 "true",
                 "false"
               ]
+            }
+          },
+          {
+            "name": "activity",
+            "in": "query",
+            "required": false,
+            "description": "Clubs: only members last active in these spans, comma separated",
+            "schema": {
+              "type": "string",
+              "pattern": "^(weekly|monthly|all_time)(,(weekly|monthly|all_time))*$"
+            }
+          },
+          {
+            "name": "username",
+            "in": "query",
+            "required": false,
+            "description": "Only usernames with this in them",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[\\w-]{1,50})$"
             }
           },
           {
@@ -760,25 +870,20 @@
             "name": "time_class",
             "in": "query",
             "required": false,
-            "description": "Only this time class",
+            "description": "Only these time classes, comma separated",
             "schema": {
               "type": "string",
-              "enum": [
-                "classical",
-                "rapid",
-                "blitz",
-                "bullet"
-              ]
+              "pattern": "^(classical|rapid|blitz|bullet)(,(classical|rapid|blitz|bullet))*$"
             }
           },
           {
             "name": "time_control",
             "in": "query",
             "required": false,
-            "description": "Only this time control: base seconds and increment such as 180+2 or 600",
+            "description": "Only these time controls, comma separated: base seconds and increment such as 180+2 or 600",
             "schema": {
               "type": "string",
-              "pattern": "^(?:\\d{1,6}(\\+\\d{1,4})?)$"
+              "pattern": "^(?:\\d{1,6}(\\+\\d{1,4})?(,\\d{1,6}(\\+\\d{1,4})?){0,19})$"
             }
           },
           {
@@ -792,6 +897,135 @@
                 "true",
                 "false"
               ]
+            }
+          },
+          {
+            "name": "rules",
+            "in": "query",
+            "required": false,
+            "description": "Only these rules, comma separated: chess for standard games, or a variant such as chess960",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\w+(,\\w+){0,19})$"
+            }
+          },
+          {
+            "name": "colour",
+            "in": "query",
+            "required": false,
+            "description": "Only games the player had this colour in",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "white",
+                "black"
+              ]
+            }
+          },
+          {
+            "name": "result",
+            "in": "query",
+            "required": false,
+            "description": "Only games the player won, drew or lost, comma separated",
+            "schema": {
+              "type": "string",
+              "pattern": "^(win|draw|loss)(,(win|draw|loss))*$"
+            }
+          },
+          {
+            "name": "ending",
+            "in": "query",
+            "required": false,
+            "description": "Only games that ended these ways, comma separated: the result code of the side that didn’t win, such as timeout or resigned",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\w+(,\\w+){0,19})$"
+            }
+          },
+          {
+            "name": "eco",
+            "in": "query",
+            "required": false,
+            "description": "Only games the site gave this ECO code, or one starting with it",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[A-Ea-e]\\d{0,2})$"
+            }
+          },
+          {
+            "name": "opponent",
+            "in": "query",
+            "required": false,
+            "description": "Only games against this opponent",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[\\w-]{1,50})$"
+            }
+          },
+          {
+            "name": "min_opponent_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only opponents rated at least this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "max_opponent_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only opponents rated at most this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "min_player_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only games where the player was rated at least this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "max_player_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only games where the player was rated at most this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "min_plies",
+            "in": "query",
+            "required": false,
+            "description": "Only games of at least this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "max_plies",
+            "in": "query",
+            "required": false,
+            "description": "Only games of at most this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
             }
           },
           {
@@ -852,12 +1086,94 @@
             }
           },
           {
+            "name": "skip",
+            "in": "query",
+            "required": false,
+            "description": "Leave out this many of the most recent games, of those the other filters leave. With last, gives an earlier stretch of games",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          },
+          {
+            "name": "last",
+            "in": "query",
+            "required": false,
+            "description": "Only the most recent games, this many, of those the other filters leave",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000
+            }
+          },
+          {
             "name": "fen",
             "in": "query",
             "required": false,
             "description": "Only games that reached this position, in any move order",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "description": "What to add to each game, comma separated. fens adds the moves with the position after each",
+            "schema": {
+              "type": "string",
+              "pattern": "^(moves|fens|lichess_opening|phases|pgn)(,(moves|fens|lichess_opening|phases|pgn))*$"
+            }
+          },
+          {
+            "name": "from_ply",
+            "in": "query",
+            "required": false,
+            "description": "With moves or fens: only moves after this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "to_ply",
+            "in": "query",
+            "required": false,
+            "description": "With moves or fens: only this many half-moves of each game",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "opening_rule",
+            "in": "query",
+            "required": false,
+            "description": "How a game’s Lichess opening is named: book is the last name before the game left the openings list, last is the last name it reached at all",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "book",
+                "last"
+              ],
+              "default": "book"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "description": "Newest or oldest first",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "newest",
+                "oldest"
+              ],
+              "default": "newest"
             }
           },
           {
@@ -914,7 +1230,7 @@
       "get": {
         "operationId": "games_export",
         "summary": "Export games",
-        "description": "Many games as one PGN or CSV file.",
+        "description": "Many games as one PGN, CSV or NDJSON file.",
         "tags": [
           "Games"
         ],
@@ -946,39 +1262,105 @@
             "name": "format",
             "in": "query",
             "required": false,
-            "description": "File format",
+            "description": "File format. ndjson is one game per line, as in the list of games",
             "schema": {
               "type": "string",
               "enum": [
                 "pgn",
-                "csv"
+                "csv",
+                "ndjson"
               ],
               "default": "pgn"
+            }
+          },
+          {
+            "name": "columns",
+            "in": "query",
+            "required": false,
+            "description": "CSV: which columns, comma separated, in the order wanted. Default: all",
+            "schema": {
+              "type": "string",
+              "pattern": "^(id|site|url|end_time|time_class|time_control|rules|rated|white|white_rating|white_result|black|black_rating|black_result|eco|opening|termination|plies|analysed)(,(id|site|url|end_time|time_class|time_control|rules|rated|white|white_rating|white_result|black|black_rating|black_result|eco|opening|termination|plies|analysed))*$"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "description": "Newest or oldest first",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "newest",
+                "oldest"
+              ],
+              "default": "oldest"
+            }
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "description": "NDJSON: What to add to each game, comma separated. fens adds the moves with the position after each",
+            "schema": {
+              "type": "string",
+              "pattern": "^(moves|fens|lichess_opening|phases|pgn)(,(moves|fens|lichess_opening|phases|pgn))*$"
+            }
+          },
+          {
+            "name": "from_ply",
+            "in": "query",
+            "required": false,
+            "description": "NDJSON: With moves or fens: only moves after this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "to_ply",
+            "in": "query",
+            "required": false,
+            "description": "NDJSON: With moves or fens: only this many half-moves of each game",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "opening_rule",
+            "in": "query",
+            "required": false,
+            "description": "NDJSON: How a game’s Lichess opening is named: book is the last name before the game left the openings list, last is the last name it reached at all",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "book",
+                "last"
+              ],
+              "default": "book"
             }
           },
           {
             "name": "time_class",
             "in": "query",
             "required": false,
-            "description": "Only this time class",
+            "description": "Only these time classes, comma separated",
             "schema": {
               "type": "string",
-              "enum": [
-                "classical",
-                "rapid",
-                "blitz",
-                "bullet"
-              ]
+              "pattern": "^(classical|rapid|blitz|bullet)(,(classical|rapid|blitz|bullet))*$"
             }
           },
           {
             "name": "time_control",
             "in": "query",
             "required": false,
-            "description": "Only this time control: base seconds and increment such as 180+2 or 600",
+            "description": "Only these time controls, comma separated: base seconds and increment such as 180+2 or 600",
             "schema": {
               "type": "string",
-              "pattern": "^(?:\\d{1,6}(\\+\\d{1,4})?)$"
+              "pattern": "^(?:\\d{1,6}(\\+\\d{1,4})?(,\\d{1,6}(\\+\\d{1,4})?){0,19})$"
             }
           },
           {
@@ -992,6 +1374,135 @@
                 "true",
                 "false"
               ]
+            }
+          },
+          {
+            "name": "rules",
+            "in": "query",
+            "required": false,
+            "description": "Only these rules, comma separated: chess for standard games, or a variant such as chess960",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\w+(,\\w+){0,19})$"
+            }
+          },
+          {
+            "name": "colour",
+            "in": "query",
+            "required": false,
+            "description": "Only games the player had this colour in",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "white",
+                "black"
+              ]
+            }
+          },
+          {
+            "name": "result",
+            "in": "query",
+            "required": false,
+            "description": "Only games the player won, drew or lost, comma separated",
+            "schema": {
+              "type": "string",
+              "pattern": "^(win|draw|loss)(,(win|draw|loss))*$"
+            }
+          },
+          {
+            "name": "ending",
+            "in": "query",
+            "required": false,
+            "description": "Only games that ended these ways, comma separated: the result code of the side that didn’t win, such as timeout or resigned",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\w+(,\\w+){0,19})$"
+            }
+          },
+          {
+            "name": "eco",
+            "in": "query",
+            "required": false,
+            "description": "Only games the site gave this ECO code, or one starting with it",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[A-Ea-e]\\d{0,2})$"
+            }
+          },
+          {
+            "name": "opponent",
+            "in": "query",
+            "required": false,
+            "description": "Only games against this opponent",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[\\w-]{1,50})$"
+            }
+          },
+          {
+            "name": "min_opponent_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only opponents rated at least this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "max_opponent_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only opponents rated at most this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "min_player_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only games where the player was rated at least this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "max_player_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only games where the player was rated at most this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "min_plies",
+            "in": "query",
+            "required": false,
+            "description": "Only games of at least this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "max_plies",
+            "in": "query",
+            "required": false,
+            "description": "Only games of at most this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
             }
           },
           {
@@ -1052,10 +1563,32 @@
             }
           },
           {
+            "name": "skip",
+            "in": "query",
+            "required": false,
+            "description": "Leave out this many of the most recent games, of those the other filters leave. With last, gives an earlier stretch of games",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          },
+          {
+            "name": "last",
+            "in": "query",
+            "required": false,
+            "description": "Only the most recent games, this many, of those the other filters leave",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000
+            }
+          },
+          {
             "name": "fen",
             "in": "query",
             "required": false,
-            "description": "Only games that reached this position",
+            "description": "Only games that reached this position, in any move order",
             "schema": {
               "type": "string"
             }
@@ -1073,6 +1606,12 @@
               "text/csv": {
                 "schema": {
                   "type": "string"
+                }
+              },
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string",
+                  "description": "One GameSummary as JSON on each line."
                 }
               }
             }
@@ -1123,6 +1662,256 @@
             "schema": {
               "type": "string",
               "pattern": "^(?:[\\w-]{1,50})$"
+            }
+          },
+          {
+            "name": "time_class",
+            "in": "query",
+            "required": false,
+            "description": "Only these time classes, comma separated",
+            "schema": {
+              "type": "string",
+              "pattern": "^(classical|rapid|blitz|bullet)(,(classical|rapid|blitz|bullet))*$"
+            }
+          },
+          {
+            "name": "time_control",
+            "in": "query",
+            "required": false,
+            "description": "Only these time controls, comma separated: base seconds and increment such as 180+2 or 600",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\d{1,6}(\\+\\d{1,4})?(,\\d{1,6}(\\+\\d{1,4})?){0,19})$"
+            }
+          },
+          {
+            "name": "rated",
+            "in": "query",
+            "required": false,
+            "description": "Only rated, or only casual, games",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
+            "name": "rules",
+            "in": "query",
+            "required": false,
+            "description": "Only these rules, comma separated: chess for standard games, or a variant such as chess960",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\w+(,\\w+){0,19})$"
+            }
+          },
+          {
+            "name": "colour",
+            "in": "query",
+            "required": false,
+            "description": "Only games the player had this colour in",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "white",
+                "black"
+              ]
+            }
+          },
+          {
+            "name": "result",
+            "in": "query",
+            "required": false,
+            "description": "Only games the player won, drew or lost, comma separated",
+            "schema": {
+              "type": "string",
+              "pattern": "^(win|draw|loss)(,(win|draw|loss))*$"
+            }
+          },
+          {
+            "name": "ending",
+            "in": "query",
+            "required": false,
+            "description": "Only games that ended these ways, comma separated: the result code of the side that didn’t win, such as timeout or resigned",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\w+(,\\w+){0,19})$"
+            }
+          },
+          {
+            "name": "eco",
+            "in": "query",
+            "required": false,
+            "description": "Only games the site gave this ECO code, or one starting with it",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[A-Ea-e]\\d{0,2})$"
+            }
+          },
+          {
+            "name": "opponent",
+            "in": "query",
+            "required": false,
+            "description": "Only games against this opponent",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[\\w-]{1,50})$"
+            }
+          },
+          {
+            "name": "min_opponent_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only opponents rated at least this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "max_opponent_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only opponents rated at most this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "min_player_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only games where the player was rated at least this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "max_player_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only games where the player was rated at most this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "min_plies",
+            "in": "query",
+            "required": false,
+            "description": "Only games of at least this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "max_plies",
+            "in": "query",
+            "required": false,
+            "description": "Only games of at most this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "analysed",
+            "in": "query",
+            "required": false,
+            "description": "Only games that have, or have not, been analysed",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "Ended at or after this time, in Unix seconds",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 99999999999
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "Ended before this time, in Unix seconds",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 99999999999
+            }
+          },
+          {
+            "name": "analysed_after",
+            "in": "query",
+            "required": false,
+            "description": "Only games analysed at or after this time, in Unix seconds",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 99999999999
+            }
+          },
+          {
+            "name": "updated_after",
+            "in": "query",
+            "required": false,
+            "description": "Only games stored, changed or analysed at or after this time, in Unix seconds",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 99999999999
+            }
+          },
+          {
+            "name": "skip",
+            "in": "query",
+            "required": false,
+            "description": "Leave out this many of the most recent games, of those the other filters leave. With last, gives an earlier stretch of games",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          },
+          {
+            "name": "last",
+            "in": "query",
+            "required": false,
+            "description": "Only the most recent games, this many, of those the other filters leave",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000
+            }
+          },
+          {
+            "name": "fen",
+            "in": "query",
+            "required": false,
+            "description": "Only games that reached this position, in any move order",
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -1209,28 +1998,46 @@
             }
           },
           {
+            "name": "at_ply",
+            "in": "query",
+            "required": false,
+            "description": "Add the player’s average win chance after this many half-moves, over the games evaluated there",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "min_games",
+            "in": "query",
+            "required": false,
+            "description": "Leave out moves played in fewer games",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000,
+              "default": 1
+            }
+          },
+          {
             "name": "time_class",
             "in": "query",
             "required": false,
-            "description": "Only this time class",
+            "description": "Only these time classes, comma separated",
             "schema": {
               "type": "string",
-              "enum": [
-                "classical",
-                "rapid",
-                "blitz",
-                "bullet"
-              ]
+              "pattern": "^(classical|rapid|blitz|bullet)(,(classical|rapid|blitz|bullet))*$"
             }
           },
           {
             "name": "time_control",
             "in": "query",
             "required": false,
-            "description": "Only this time control: base seconds and increment such as 180+2 or 600",
+            "description": "Only these time controls, comma separated: base seconds and increment such as 180+2 or 600",
             "schema": {
               "type": "string",
-              "pattern": "^(?:\\d{1,6}(\\+\\d{1,4})?)$"
+              "pattern": "^(?:\\d{1,6}(\\+\\d{1,4})?(,\\d{1,6}(\\+\\d{1,4})?){0,19})$"
             }
           },
           {
@@ -1238,6 +2045,135 @@
             "in": "query",
             "required": false,
             "description": "Only rated, or only casual, games",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
+            "name": "rules",
+            "in": "query",
+            "required": false,
+            "description": "Only these rules, comma separated: chess for standard games, or a variant such as chess960",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\w+(,\\w+){0,19})$"
+            }
+          },
+          {
+            "name": "result",
+            "in": "query",
+            "required": false,
+            "description": "Only games the player won, drew or lost, comma separated",
+            "schema": {
+              "type": "string",
+              "pattern": "^(win|draw|loss)(,(win|draw|loss))*$"
+            }
+          },
+          {
+            "name": "ending",
+            "in": "query",
+            "required": false,
+            "description": "Only games that ended these ways, comma separated: the result code of the side that didn’t win, such as timeout or resigned",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\w+(,\\w+){0,19})$"
+            }
+          },
+          {
+            "name": "eco",
+            "in": "query",
+            "required": false,
+            "description": "Only games the site gave this ECO code, or one starting with it",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[A-Ea-e]\\d{0,2})$"
+            }
+          },
+          {
+            "name": "opponent",
+            "in": "query",
+            "required": false,
+            "description": "Only games against this opponent",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[\\w-]{1,50})$"
+            }
+          },
+          {
+            "name": "min_opponent_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only opponents rated at least this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "max_opponent_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only opponents rated at most this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "min_player_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only games where the player was rated at least this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "max_player_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only games where the player was rated at most this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "min_plies",
+            "in": "query",
+            "required": false,
+            "description": "Only games of at least this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "max_plies",
+            "in": "query",
+            "required": false,
+            "description": "Only games of at most this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "analysed",
+            "in": "query",
+            "required": false,
+            "description": "Only games that have, or have not, been analysed",
             "schema": {
               "type": "string",
               "enum": [
@@ -1288,6 +2224,28 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 99999999999
+            }
+          },
+          {
+            "name": "skip",
+            "in": "query",
+            "required": false,
+            "description": "Leave out this many of the most recent games, of those the other filters leave. With last, gives an earlier stretch of games",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          },
+          {
+            "name": "last",
+            "in": "query",
+            "required": false,
+            "description": "Only the most recent games, this many, of those the other filters leave",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000
             }
           }
         ],
@@ -1354,25 +2312,20 @@
             "name": "time_class",
             "in": "query",
             "required": false,
-            "description": "Only this time class",
+            "description": "Only these time classes, comma separated",
             "schema": {
               "type": "string",
-              "enum": [
-                "classical",
-                "rapid",
-                "blitz",
-                "bullet"
-              ]
+              "pattern": "^(classical|rapid|blitz|bullet)(,(classical|rapid|blitz|bullet))*$"
             }
           },
           {
             "name": "time_control",
             "in": "query",
             "required": false,
-            "description": "Only this time control: base seconds and increment such as 180+2 or 600",
+            "description": "Only these time controls, comma separated: base seconds and increment such as 180+2 or 600",
             "schema": {
               "type": "string",
-              "pattern": "^(?:\\d{1,6}(\\+\\d{1,4})?)$"
+              "pattern": "^(?:\\d{1,6}(\\+\\d{1,4})?(,\\d{1,6}(\\+\\d{1,4})?){0,19})$"
             }
           },
           {
@@ -1386,6 +2339,135 @@
                 "true",
                 "false"
               ]
+            }
+          },
+          {
+            "name": "rules",
+            "in": "query",
+            "required": false,
+            "description": "Only these rules, comma separated: chess for standard games, or a variant such as chess960",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\w+(,\\w+){0,19})$"
+            }
+          },
+          {
+            "name": "colour",
+            "in": "query",
+            "required": false,
+            "description": "Only games the player had this colour in",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "white",
+                "black"
+              ]
+            }
+          },
+          {
+            "name": "result",
+            "in": "query",
+            "required": false,
+            "description": "Only games the player won, drew or lost, comma separated",
+            "schema": {
+              "type": "string",
+              "pattern": "^(win|draw|loss)(,(win|draw|loss))*$"
+            }
+          },
+          {
+            "name": "ending",
+            "in": "query",
+            "required": false,
+            "description": "Only games that ended these ways, comma separated: the result code of the side that didn’t win, such as timeout or resigned",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\w+(,\\w+){0,19})$"
+            }
+          },
+          {
+            "name": "eco",
+            "in": "query",
+            "required": false,
+            "description": "Only games the site gave this ECO code, or one starting with it",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[A-Ea-e]\\d{0,2})$"
+            }
+          },
+          {
+            "name": "opponent",
+            "in": "query",
+            "required": false,
+            "description": "Only games against this opponent",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[\\w-]{1,50})$"
+            }
+          },
+          {
+            "name": "min_opponent_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only opponents rated at least this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "max_opponent_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only opponents rated at most this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "min_player_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only games where the player was rated at least this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "max_player_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only games where the player was rated at most this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "min_plies",
+            "in": "query",
+            "required": false,
+            "description": "Only games of at least this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "max_plies",
+            "in": "query",
+            "required": false,
+            "description": "Only games of at most this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
             }
           },
           {
@@ -1446,6 +2528,28 @@
             }
           },
           {
+            "name": "skip",
+            "in": "query",
+            "required": false,
+            "description": "Leave out this many of the most recent games, of those the other filters leave. With last, gives an earlier stretch of games",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          },
+          {
+            "name": "last",
+            "in": "query",
+            "required": false,
+            "description": "Only the most recent games, this many, of those the other filters leave",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000
+            }
+          },
+          {
             "name": "fen",
             "in": "query",
             "required": false,
@@ -1455,27 +2559,14 @@
             }
           },
           {
-            "name": "colour",
-            "in": "query",
-            "required": false,
-            "description": "Only games the player had this colour in",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "white",
-                "black"
-              ]
-            }
-          },
-          {
             "name": "depth",
             "in": "query",
             "required": false,
-            "description": "Half-moves from there, up to 12",
+            "description": "Half-moves from there, up to 20",
             "schema": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 12,
+              "maximum": 20,
               "default": 4
             }
           },
@@ -1489,6 +2580,31 @@
               "minimum": 1,
               "maximum": 100000,
               "default": 1
+            }
+          },
+          {
+            "name": "top",
+            "in": "query",
+            "required": false,
+            "description": "Only the most played moves in each position, this many",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "win_chance",
+            "in": "query",
+            "required": false,
+            "description": "Add White’s win chance after each move, where it has been evaluated. For trees of up to 2000 moves",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "default": "false"
             }
           }
         ],
@@ -1523,7 +2639,7 @@
       "get": {
         "operationId": "games_clock",
         "summary": "Clock use",
-        "description": "Time spent on moves, by phase and by time left, for a player and their opponents.",
+        "description": "Time spent on moves, by phase, time left or move number, for a player and their opponents.",
         "tags": [
           "Games"
         ],
@@ -1555,25 +2671,20 @@
             "name": "time_class",
             "in": "query",
             "required": false,
-            "description": "Only this time class",
+            "description": "Only these time classes, comma separated",
             "schema": {
               "type": "string",
-              "enum": [
-                "classical",
-                "rapid",
-                "blitz",
-                "bullet"
-              ]
+              "pattern": "^(classical|rapid|blitz|bullet)(,(classical|rapid|blitz|bullet))*$"
             }
           },
           {
             "name": "time_control",
             "in": "query",
             "required": false,
-            "description": "Only this time control: base seconds and increment such as 180+2 or 600",
+            "description": "Only these time controls, comma separated: base seconds and increment such as 180+2 or 600",
             "schema": {
               "type": "string",
-              "pattern": "^(?:\\d{1,6}(\\+\\d{1,4})?)$"
+              "pattern": "^(?:\\d{1,6}(\\+\\d{1,4})?(,\\d{1,6}(\\+\\d{1,4})?){0,19})$"
             }
           },
           {
@@ -1587,6 +2698,135 @@
                 "true",
                 "false"
               ]
+            }
+          },
+          {
+            "name": "rules",
+            "in": "query",
+            "required": false,
+            "description": "Only these rules, comma separated: chess for standard games, or a variant such as chess960",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\w+(,\\w+){0,19})$"
+            }
+          },
+          {
+            "name": "colour",
+            "in": "query",
+            "required": false,
+            "description": "Only games the player had this colour in",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "white",
+                "black"
+              ]
+            }
+          },
+          {
+            "name": "result",
+            "in": "query",
+            "required": false,
+            "description": "Only games the player won, drew or lost, comma separated",
+            "schema": {
+              "type": "string",
+              "pattern": "^(win|draw|loss)(,(win|draw|loss))*$"
+            }
+          },
+          {
+            "name": "ending",
+            "in": "query",
+            "required": false,
+            "description": "Only games that ended these ways, comma separated: the result code of the side that didn’t win, such as timeout or resigned",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\w+(,\\w+){0,19})$"
+            }
+          },
+          {
+            "name": "eco",
+            "in": "query",
+            "required": false,
+            "description": "Only games the site gave this ECO code, or one starting with it",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[A-Ea-e]\\d{0,2})$"
+            }
+          },
+          {
+            "name": "opponent",
+            "in": "query",
+            "required": false,
+            "description": "Only games against this opponent",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[\\w-]{1,50})$"
+            }
+          },
+          {
+            "name": "min_opponent_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only opponents rated at least this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "max_opponent_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only opponents rated at most this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "min_player_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only games where the player was rated at least this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "max_player_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only games where the player was rated at most this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "min_plies",
+            "in": "query",
+            "required": false,
+            "description": "Only games of at least this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "max_plies",
+            "in": "query",
+            "required": false,
+            "description": "Only games of at most this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
             }
           },
           {
@@ -1645,6 +2885,127 @@
               "minimum": 0,
               "maximum": 99999999999
             }
+          },
+          {
+            "name": "skip",
+            "in": "query",
+            "required": false,
+            "description": "Leave out this many of the most recent games, of those the other filters leave. With last, gives an earlier stretch of games",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          },
+          {
+            "name": "last",
+            "in": "query",
+            "required": false,
+            "description": "Only the most recent games, this many, of those the other filters leave",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000
+            }
+          },
+          {
+            "name": "fen",
+            "in": "query",
+            "required": false,
+            "description": "Only games that reached this position, in any move order",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from_ply",
+            "in": "query",
+            "required": false,
+            "description": "Start at the position after this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "to_ply",
+            "in": "query",
+            "required": false,
+            "description": "Stop at the position after this many half-moves. 20 is after 10 moves each",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "phases",
+            "in": "query",
+            "required": false,
+            "description": "Only moves in these phases of the game, comma separated",
+            "schema": {
+              "type": "string",
+              "pattern": "^(opening|middlegame|endgame)(,(opening|middlegame|endgame))*$"
+            }
+          },
+          {
+            "name": "min_clock",
+            "in": "query",
+            "required": false,
+            "description": "Only moves started with at least this many seconds left",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          },
+          {
+            "name": "max_clock",
+            "in": "query",
+            "required": false,
+            "description": "Only moves started with less than this many seconds left",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          },
+          {
+            "name": "skip_book",
+            "in": "query",
+            "required": false,
+            "description": "Leave out moves still on a named Lichess opening line",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "default": "false"
+            }
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "description": "What to break the times down by, comma separated",
+            "schema": {
+              "type": "string",
+              "pattern": "^(phase|time_left|ply)(,(phase|time_left|ply))*$",
+              "default": "phase,time_left"
+            }
+          },
+          {
+            "name": "edges",
+            "in": "query",
+            "required": false,
+            "description": "Where the bands of time left start, in per cent of the starting time, comma separated and going up",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\d{1,3}(,\\d{1,3}){0,19})$",
+              "default": "0,10,25,50,75"
+            }
           }
         ],
         "responses": {
@@ -1654,6 +3015,757 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ClockStats"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified since the ETag sent in If-None-Match."
+          },
+          "default": {
+            "description": "An error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/player/{site}/{username}/openings": {
+      "get": {
+        "operationId": "games_openings",
+        "summary": "Results by opening",
+        "description": "The Lichess openings a player’s games went into, and how those games ended.",
+        "tags": [
+          "Games"
+        ],
+        "parameters": [
+          {
+            "name": "site",
+            "in": "path",
+            "required": true,
+            "description": "Where the player plays: chesscom or lichess",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "chesscom",
+                "lichess"
+              ]
+            }
+          },
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "description": "Username on that site",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[\\w-]{1,50})$"
+            }
+          },
+          {
+            "name": "by",
+            "in": "query",
+            "required": false,
+            "description": "Count by full name, or by family: the name up to its colon",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "name",
+                "family"
+              ],
+              "default": "name"
+            }
+          },
+          {
+            "name": "opening_rule",
+            "in": "query",
+            "required": false,
+            "description": "How a game’s Lichess opening is named: book is the last name before the game left the openings list, last is the last name it reached at all",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "book",
+                "last"
+              ],
+              "default": "book"
+            }
+          },
+          {
+            "name": "at_ply",
+            "in": "query",
+            "required": false,
+            "description": "Add the player’s average win chance after this many half-moves, over the games evaluated there",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "min_games",
+            "in": "query",
+            "required": false,
+            "description": "Leave out openings with fewer games",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000,
+              "default": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Only the most played openings, this many",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000
+            }
+          },
+          {
+            "name": "time_class",
+            "in": "query",
+            "required": false,
+            "description": "Only these time classes, comma separated",
+            "schema": {
+              "type": "string",
+              "pattern": "^(classical|rapid|blitz|bullet)(,(classical|rapid|blitz|bullet))*$"
+            }
+          },
+          {
+            "name": "time_control",
+            "in": "query",
+            "required": false,
+            "description": "Only these time controls, comma separated: base seconds and increment such as 180+2 or 600",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\d{1,6}(\\+\\d{1,4})?(,\\d{1,6}(\\+\\d{1,4})?){0,19})$"
+            }
+          },
+          {
+            "name": "rated",
+            "in": "query",
+            "required": false,
+            "description": "Only rated, or only casual, games",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
+            "name": "rules",
+            "in": "query",
+            "required": false,
+            "description": "Only these rules, comma separated: chess for standard games, or a variant such as chess960",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\w+(,\\w+){0,19})$"
+            }
+          },
+          {
+            "name": "colour",
+            "in": "query",
+            "required": false,
+            "description": "Only games the player had this colour in",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "white",
+                "black"
+              ]
+            }
+          },
+          {
+            "name": "result",
+            "in": "query",
+            "required": false,
+            "description": "Only games the player won, drew or lost, comma separated",
+            "schema": {
+              "type": "string",
+              "pattern": "^(win|draw|loss)(,(win|draw|loss))*$"
+            }
+          },
+          {
+            "name": "ending",
+            "in": "query",
+            "required": false,
+            "description": "Only games that ended these ways, comma separated: the result code of the side that didn’t win, such as timeout or resigned",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\w+(,\\w+){0,19})$"
+            }
+          },
+          {
+            "name": "eco",
+            "in": "query",
+            "required": false,
+            "description": "Only games the site gave this ECO code, or one starting with it",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[A-Ea-e]\\d{0,2})$"
+            }
+          },
+          {
+            "name": "opponent",
+            "in": "query",
+            "required": false,
+            "description": "Only games against this opponent",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[\\w-]{1,50})$"
+            }
+          },
+          {
+            "name": "min_opponent_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only opponents rated at least this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "max_opponent_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only opponents rated at most this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "min_player_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only games where the player was rated at least this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "max_player_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only games where the player was rated at most this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "min_plies",
+            "in": "query",
+            "required": false,
+            "description": "Only games of at least this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "max_plies",
+            "in": "query",
+            "required": false,
+            "description": "Only games of at most this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "analysed",
+            "in": "query",
+            "required": false,
+            "description": "Only games that have, or have not, been analysed",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "Ended at or after this time, in Unix seconds",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 99999999999
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "Ended before this time, in Unix seconds",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 99999999999
+            }
+          },
+          {
+            "name": "analysed_after",
+            "in": "query",
+            "required": false,
+            "description": "Only games analysed at or after this time, in Unix seconds",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 99999999999
+            }
+          },
+          {
+            "name": "updated_after",
+            "in": "query",
+            "required": false,
+            "description": "Only games stored, changed or analysed at or after this time, in Unix seconds",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 99999999999
+            }
+          },
+          {
+            "name": "skip",
+            "in": "query",
+            "required": false,
+            "description": "Leave out this many of the most recent games, of those the other filters leave. With last, gives an earlier stretch of games",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          },
+          {
+            "name": "last",
+            "in": "query",
+            "required": false,
+            "description": "Only the most recent games, this many, of those the other filters leave",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000
+            }
+          },
+          {
+            "name": "fen",
+            "in": "query",
+            "required": false,
+            "description": "Only games that reached this position, in any move order",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlayerOpenings"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified since the ETag sent in If-None-Match."
+          },
+          "default": {
+            "description": "An error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/player/{site}/{username}/results": {
+      "get": {
+        "operationId": "games_results",
+        "summary": "Results in groups",
+        "description": "A player’s results by how games ended, when they were played, or what came before.",
+        "tags": [
+          "Games"
+        ],
+        "parameters": [
+          {
+            "name": "site",
+            "in": "path",
+            "required": true,
+            "description": "Where the player plays: chesscom or lichess",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "chesscom",
+                "lichess"
+              ]
+            }
+          },
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "description": "Username on that site",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[\\w-]{1,50})$"
+            }
+          },
+          {
+            "name": "by",
+            "in": "query",
+            "required": false,
+            "description": "What to group by. Several, comma separated, make a group for each combination",
+            "schema": {
+              "type": "string",
+              "pattern": "^(ending|previous|colour|time_class|time_control|rules|rated|opponent_rating|hour|weekday|date|month|year)(,(ending|previous|colour|time_class|time_control|rules|rated|opponent_rating|hour|weekday|date|month|year))*$",
+              "default": "ending"
+            }
+          },
+          {
+            "name": "at_ply",
+            "in": "query",
+            "required": false,
+            "description": "Add the player’s average win chance after this many half-moves, over the games evaluated there",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "min_games",
+            "in": "query",
+            "required": false,
+            "description": "Leave out groups with fewer games",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000,
+              "default": 1
+            }
+          },
+          {
+            "name": "band",
+            "in": "query",
+            "required": false,
+            "description": "For opponent_rating: how many points wide each group is",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 100
+            }
+          },
+          {
+            "name": "time_zone",
+            "in": "query",
+            "required": false,
+            "description": "For hour, weekday, date, month and year: a time zone name",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[\\w+/-]{1,64})$",
+              "default": "UTC"
+            }
+          },
+          {
+            "name": "session_gap",
+            "in": "query",
+            "required": false,
+            "description": "For previous: games ending within this many seconds of each other are in the same session",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 604800,
+              "default": 3600
+            }
+          },
+          {
+            "name": "time_class",
+            "in": "query",
+            "required": false,
+            "description": "Only these time classes, comma separated",
+            "schema": {
+              "type": "string",
+              "pattern": "^(classical|rapid|blitz|bullet)(,(classical|rapid|blitz|bullet))*$"
+            }
+          },
+          {
+            "name": "time_control",
+            "in": "query",
+            "required": false,
+            "description": "Only these time controls, comma separated: base seconds and increment such as 180+2 or 600",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\d{1,6}(\\+\\d{1,4})?(,\\d{1,6}(\\+\\d{1,4})?){0,19})$"
+            }
+          },
+          {
+            "name": "rated",
+            "in": "query",
+            "required": false,
+            "description": "Only rated, or only casual, games",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
+            "name": "rules",
+            "in": "query",
+            "required": false,
+            "description": "Only these rules, comma separated: chess for standard games, or a variant such as chess960",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\w+(,\\w+){0,19})$"
+            }
+          },
+          {
+            "name": "colour",
+            "in": "query",
+            "required": false,
+            "description": "Only games the player had this colour in",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "white",
+                "black"
+              ]
+            }
+          },
+          {
+            "name": "result",
+            "in": "query",
+            "required": false,
+            "description": "Only games the player won, drew or lost, comma separated",
+            "schema": {
+              "type": "string",
+              "pattern": "^(win|draw|loss)(,(win|draw|loss))*$"
+            }
+          },
+          {
+            "name": "ending",
+            "in": "query",
+            "required": false,
+            "description": "Only games that ended these ways, comma separated: the result code of the side that didn’t win, such as timeout or resigned",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\w+(,\\w+){0,19})$"
+            }
+          },
+          {
+            "name": "eco",
+            "in": "query",
+            "required": false,
+            "description": "Only games the site gave this ECO code, or one starting with it",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[A-Ea-e]\\d{0,2})$"
+            }
+          },
+          {
+            "name": "opponent",
+            "in": "query",
+            "required": false,
+            "description": "Only games against this opponent",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[\\w-]{1,50})$"
+            }
+          },
+          {
+            "name": "min_opponent_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only opponents rated at least this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "max_opponent_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only opponents rated at most this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "min_player_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only games where the player was rated at least this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "max_player_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only games where the player was rated at most this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "min_plies",
+            "in": "query",
+            "required": false,
+            "description": "Only games of at least this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "max_plies",
+            "in": "query",
+            "required": false,
+            "description": "Only games of at most this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "analysed",
+            "in": "query",
+            "required": false,
+            "description": "Only games that have, or have not, been analysed",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "Ended at or after this time, in Unix seconds",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 99999999999
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "Ended before this time, in Unix seconds",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 99999999999
+            }
+          },
+          {
+            "name": "analysed_after",
+            "in": "query",
+            "required": false,
+            "description": "Only games analysed at or after this time, in Unix seconds",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 99999999999
+            }
+          },
+          {
+            "name": "updated_after",
+            "in": "query",
+            "required": false,
+            "description": "Only games stored, changed or analysed at or after this time, in Unix seconds",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 99999999999
+            }
+          },
+          {
+            "name": "skip",
+            "in": "query",
+            "required": false,
+            "description": "Leave out this many of the most recent games, of those the other filters leave. With last, gives an earlier stretch of games",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          },
+          {
+            "name": "last",
+            "in": "query",
+            "required": false,
+            "description": "Only the most recent games, this many, of those the other filters leave",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000
+            }
+          },
+          {
+            "name": "fen",
+            "in": "query",
+            "required": false,
+            "description": "Only games that reached this position, in any move order",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlayerResults"
                 }
               }
             }
@@ -1710,25 +3822,20 @@
             "name": "time_class",
             "in": "query",
             "required": false,
-            "description": "Only this time class",
+            "description": "Only these time classes, comma separated",
             "schema": {
               "type": "string",
-              "enum": [
-                "classical",
-                "rapid",
-                "blitz",
-                "bullet"
-              ]
+              "pattern": "^(classical|rapid|blitz|bullet)(,(classical|rapid|blitz|bullet))*$"
             }
           },
           {
             "name": "time_control",
             "in": "query",
             "required": false,
-            "description": "Only this time control: base seconds and increment such as 180+2 or 600",
+            "description": "Only these time controls, comma separated: base seconds and increment such as 180+2 or 600",
             "schema": {
               "type": "string",
-              "pattern": "^(?:\\d{1,6}(\\+\\d{1,4})?)$"
+              "pattern": "^(?:\\d{1,6}(\\+\\d{1,4})?(,\\d{1,6}(\\+\\d{1,4})?){0,19})$"
             }
           },
           {
@@ -1742,6 +3849,135 @@
                 "true",
                 "false"
               ]
+            }
+          },
+          {
+            "name": "rules",
+            "in": "query",
+            "required": false,
+            "description": "Only these rules, comma separated: chess for standard games, or a variant such as chess960",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\w+(,\\w+){0,19})$"
+            }
+          },
+          {
+            "name": "colour",
+            "in": "query",
+            "required": false,
+            "description": "Only games the player had this colour in",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "white",
+                "black"
+              ]
+            }
+          },
+          {
+            "name": "result",
+            "in": "query",
+            "required": false,
+            "description": "Only games the player won, drew or lost, comma separated",
+            "schema": {
+              "type": "string",
+              "pattern": "^(win|draw|loss)(,(win|draw|loss))*$"
+            }
+          },
+          {
+            "name": "ending",
+            "in": "query",
+            "required": false,
+            "description": "Only games that ended these ways, comma separated: the result code of the side that didn’t win, such as timeout or resigned",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\w+(,\\w+){0,19})$"
+            }
+          },
+          {
+            "name": "eco",
+            "in": "query",
+            "required": false,
+            "description": "Only games the site gave this ECO code, or one starting with it",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[A-Ea-e]\\d{0,2})$"
+            }
+          },
+          {
+            "name": "opponent",
+            "in": "query",
+            "required": false,
+            "description": "Only games against this opponent",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[\\w-]{1,50})$"
+            }
+          },
+          {
+            "name": "min_opponent_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only opponents rated at least this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "max_opponent_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only opponents rated at most this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "min_player_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only games where the player was rated at least this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "max_player_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only games where the player was rated at most this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "min_plies",
+            "in": "query",
+            "required": false,
+            "description": "Only games of at least this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "max_plies",
+            "in": "query",
+            "required": false,
+            "description": "Only games of at most this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
             }
           },
           {
@@ -1799,6 +4035,52 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 99999999999
+            }
+          },
+          {
+            "name": "skip",
+            "in": "query",
+            "required": false,
+            "description": "Leave out this many of the most recent games, of those the other filters leave. With last, gives an earlier stretch of games",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          },
+          {
+            "name": "last",
+            "in": "query",
+            "required": false,
+            "description": "Only the most recent games, this many, of those the other filters leave",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000
+            }
+          },
+          {
+            "name": "fen",
+            "in": "query",
+            "required": false,
+            "description": "Only games that reached this position, in any move order",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "description": "What to put first: most games, most recently played, or highest rated in their last game",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "games",
+                "recent",
+                "rating"
+              ],
+              "default": "games"
             }
           },
           {
@@ -1899,25 +4181,20 @@
             "name": "time_class",
             "in": "query",
             "required": false,
-            "description": "Only this time class",
+            "description": "Only these time classes, comma separated",
             "schema": {
               "type": "string",
-              "enum": [
-                "classical",
-                "rapid",
-                "blitz",
-                "bullet"
-              ]
+              "pattern": "^(classical|rapid|blitz|bullet)(,(classical|rapid|blitz|bullet))*$"
             }
           },
           {
             "name": "time_control",
             "in": "query",
             "required": false,
-            "description": "Only this time control: base seconds and increment such as 180+2 or 600",
+            "description": "Only these time controls, comma separated: base seconds and increment such as 180+2 or 600",
             "schema": {
               "type": "string",
-              "pattern": "^(?:\\d{1,6}(\\+\\d{1,4})?)$"
+              "pattern": "^(?:\\d{1,6}(\\+\\d{1,4})?(,\\d{1,6}(\\+\\d{1,4})?){0,19})$"
             }
           },
           {
@@ -1931,6 +4208,125 @@
                 "true",
                 "false"
               ]
+            }
+          },
+          {
+            "name": "rules",
+            "in": "query",
+            "required": false,
+            "description": "Only these rules, comma separated: chess for standard games, or a variant such as chess960",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\w+(,\\w+){0,19})$"
+            }
+          },
+          {
+            "name": "colour",
+            "in": "query",
+            "required": false,
+            "description": "Only games the player had this colour in",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "white",
+                "black"
+              ]
+            }
+          },
+          {
+            "name": "result",
+            "in": "query",
+            "required": false,
+            "description": "Only games the player won, drew or lost, comma separated",
+            "schema": {
+              "type": "string",
+              "pattern": "^(win|draw|loss)(,(win|draw|loss))*$"
+            }
+          },
+          {
+            "name": "ending",
+            "in": "query",
+            "required": false,
+            "description": "Only games that ended these ways, comma separated: the result code of the side that didn’t win, such as timeout or resigned",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\w+(,\\w+){0,19})$"
+            }
+          },
+          {
+            "name": "eco",
+            "in": "query",
+            "required": false,
+            "description": "Only games the site gave this ECO code, or one starting with it",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[A-Ea-e]\\d{0,2})$"
+            }
+          },
+          {
+            "name": "min_opponent_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only opponents rated at least this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "max_opponent_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only opponents rated at most this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "min_player_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only games where the player was rated at least this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "max_player_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only games where the player was rated at most this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "min_plies",
+            "in": "query",
+            "required": false,
+            "description": "Only games of at least this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "max_plies",
+            "in": "query",
+            "required": false,
+            "description": "Only games of at most this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
             }
           },
           {
@@ -1991,13 +4387,44 @@
             }
           },
           {
+            "name": "skip",
+            "in": "query",
+            "required": false,
+            "description": "Leave out this many of the most recent games, of those the other filters leave. With last, gives an earlier stretch of games",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          },
+          {
+            "name": "last",
+            "in": "query",
+            "required": false,
+            "description": "Only the most recent games, this many, of those the other filters leave",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000
+            }
+          },
+          {
+            "name": "fen",
+            "in": "query",
+            "required": false,
+            "description": "Only games that reached this position, in any move order",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "required": false,
             "description": "Recent games to list, up to 200",
             "schema": {
               "type": "integer",
-              "minimum": 1,
+              "minimum": 0,
               "maximum": 200,
               "default": 50
             }
@@ -2048,6 +4475,52 @@
               "type": "string",
               "pattern": "^(?:[\\w:-]{1,80})$"
             }
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "description": "What to add, comma separated. fens is the position after each move",
+            "schema": {
+              "type": "string",
+              "pattern": "^(fens|lichess_opening|phases|pgn)(,(fens|lichess_opening|phases|pgn))*$"
+            }
+          },
+          {
+            "name": "from_ply",
+            "in": "query",
+            "required": false,
+            "description": "Only moves after this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "to_ply",
+            "in": "query",
+            "required": false,
+            "description": "Only this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "opening_rule",
+            "in": "query",
+            "required": false,
+            "description": "How a game’s Lichess opening is named: book is the last name before the game left the openings list, last is the last name it reached at all",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "book",
+                "last"
+              ],
+              "default": "book"
+            }
           }
         ],
         "responses": {
@@ -2094,6 +4567,49 @@
             "schema": {
               "type": "string",
               "pattern": "^(?:[\\w:-]{1,80})$"
+            }
+          },
+          {
+            "name": "clocks",
+            "in": "query",
+            "required": false,
+            "description": "false to leave out the clock times",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "default": "true"
+            }
+          },
+          {
+            "name": "evals",
+            "in": "query",
+            "required": false,
+            "description": "Write White’s score after each move, where it is known, as [%eval] comments",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "default": "false"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "description": "Whose evaluations to use: any prefers Lichess’s, which are usually deeper",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "any",
+                "lichess",
+                "stockfish"
+              ],
+              "default": "any"
             }
           }
         ],
@@ -2226,6 +4742,36 @@
                 "live-match"
               ]
             }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Only events with this status, such as finished",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\w{1,50})$"
+            }
+          },
+          {
+            "name": "time_class",
+            "in": "query",
+            "required": false,
+            "description": "Only these time classes, comma separated",
+            "schema": {
+              "type": "string",
+              "pattern": "^(classical|rapid|blitz|bullet)(,(classical|rapid|blitz|bullet))*$"
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "required": false,
+            "description": "Only events with these words in the name",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:.{1,100})$"
+            }
           }
         ],
         "responses": {
@@ -2285,6 +4831,17 @@
             "schema": {
               "type": "string",
               "pattern": "^(?:[\\w-]{1,200})$"
+            }
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "description": "Which of the long lists to send, comma separated",
+            "schema": {
+              "type": "string",
+              "pattern": "^(players|rounds|teams)(,(players|rounds|teams))*$",
+              "default": "players,rounds,teams"
             }
           }
         ],
@@ -2426,6 +4983,85 @@
             }
           },
           {
+            "name": "round",
+            "in": "query",
+            "required": false,
+            "description": "Tournaments: only this round",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            }
+          },
+          {
+            "name": "group",
+            "in": "query",
+            "required": false,
+            "description": "Tournaments: only this group of each round",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000
+            }
+          },
+          {
+            "name": "board",
+            "in": "query",
+            "required": false,
+            "description": "Team matches: only this board",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000
+            }
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "description": "What to add to each game, comma separated. fens adds the moves with the position after each",
+            "schema": {
+              "type": "string",
+              "pattern": "^(moves|fens|lichess_opening|phases|pgn)(,(moves|fens|lichess_opening|phases|pgn))*$"
+            }
+          },
+          {
+            "name": "from_ply",
+            "in": "query",
+            "required": false,
+            "description": "With moves or fens: only moves after this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "to_ply",
+            "in": "query",
+            "required": false,
+            "description": "With moves or fens: only this many half-moves of each game",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "opening_rule",
+            "in": "query",
+            "required": false,
+            "description": "How a game’s Lichess opening is named: book is the last name before the game left the openings list, last is the last name it reached at all",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "book",
+                "last"
+              ],
+              "default": "book"
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "required": false,
@@ -2508,25 +5144,10 @@
             }
           },
           {
-            "name": "time_class",
-            "in": "query",
-            "required": false,
-            "description": "Only this time class",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "classical",
-                "rapid",
-                "blitz",
-                "bullet"
-              ]
-            }
-          },
-          {
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "How many recent games, up to 1000",
+            "description": "How many recent games, of those the filters leave, up to 1000",
             "schema": {
               "type": "integer",
               "minimum": 1,
@@ -2548,6 +5169,295 @@
                 "5000000"
               ],
               "default": "50000"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "description": "any uses Lichess’s evaluations where there are some. stockfish searches every position here, so all come from the same engine",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "any",
+                "stockfish"
+              ],
+              "default": "any"
+            }
+          },
+          {
+            "name": "from_ply",
+            "in": "query",
+            "required": false,
+            "description": "Start at the position after this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "to_ply",
+            "in": "query",
+            "required": false,
+            "description": "Stop at the position after this many half-moves. 20 is after 10 moves each",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "tablebase",
+            "in": "query",
+            "required": false,
+            "description": "Ask Lichess for exact results in endgames",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "default": "true"
+            }
+          },
+          {
+            "name": "time_class",
+            "in": "query",
+            "required": false,
+            "description": "Only these time classes, comma separated",
+            "schema": {
+              "type": "string",
+              "pattern": "^(classical|rapid|blitz|bullet)(,(classical|rapid|blitz|bullet))*$"
+            }
+          },
+          {
+            "name": "time_control",
+            "in": "query",
+            "required": false,
+            "description": "Only these time controls, comma separated: base seconds and increment such as 180+2 or 600",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\d{1,6}(\\+\\d{1,4})?(,\\d{1,6}(\\+\\d{1,4})?){0,19})$"
+            }
+          },
+          {
+            "name": "rated",
+            "in": "query",
+            "required": false,
+            "description": "Only rated, or only casual, games",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
+            "name": "rules",
+            "in": "query",
+            "required": false,
+            "description": "Only these rules, comma separated: chess for standard games, or a variant such as chess960",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\w+(,\\w+){0,19})$"
+            }
+          },
+          {
+            "name": "colour",
+            "in": "query",
+            "required": false,
+            "description": "Only games the player had this colour in",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "white",
+                "black"
+              ]
+            }
+          },
+          {
+            "name": "result",
+            "in": "query",
+            "required": false,
+            "description": "Only games the player won, drew or lost, comma separated",
+            "schema": {
+              "type": "string",
+              "pattern": "^(win|draw|loss)(,(win|draw|loss))*$"
+            }
+          },
+          {
+            "name": "ending",
+            "in": "query",
+            "required": false,
+            "description": "Only games that ended these ways, comma separated: the result code of the side that didn’t win, such as timeout or resigned",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\w+(,\\w+){0,19})$"
+            }
+          },
+          {
+            "name": "eco",
+            "in": "query",
+            "required": false,
+            "description": "Only games the site gave this ECO code, or one starting with it",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[A-Ea-e]\\d{0,2})$"
+            }
+          },
+          {
+            "name": "opponent",
+            "in": "query",
+            "required": false,
+            "description": "Only games against this opponent",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[\\w-]{1,50})$"
+            }
+          },
+          {
+            "name": "min_opponent_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only opponents rated at least this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "max_opponent_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only opponents rated at most this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "min_player_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only games where the player was rated at least this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "max_player_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only games where the player was rated at most this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "min_plies",
+            "in": "query",
+            "required": false,
+            "description": "Only games of at least this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "max_plies",
+            "in": "query",
+            "required": false,
+            "description": "Only games of at most this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "analysed",
+            "in": "query",
+            "required": false,
+            "description": "Only games that have, or have not, been analysed",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "Ended at or after this time, in Unix seconds",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 99999999999
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "Ended before this time, in Unix seconds",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 99999999999
+            }
+          },
+          {
+            "name": "analysed_after",
+            "in": "query",
+            "required": false,
+            "description": "Only games analysed at or after this time, in Unix seconds",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 99999999999
+            }
+          },
+          {
+            "name": "updated_after",
+            "in": "query",
+            "required": false,
+            "description": "Only games stored, changed or analysed at or after this time, in Unix seconds",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 99999999999
+            }
+          },
+          {
+            "name": "skip",
+            "in": "query",
+            "required": false,
+            "description": "Leave out this many of the most recent games, of those the other filters leave. With last, gives an earlier stretch of games",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          },
+          {
+            "name": "fen",
+            "in": "query",
+            "required": false,
+            "description": "Only games that reached this position, in any move order",
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -2621,6 +5531,56 @@
             }
           },
           {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "description": "any uses Lichess’s evaluations where there are some. stockfish searches every position here, so all come from the same engine",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "any",
+                "stockfish"
+              ],
+              "default": "any"
+            }
+          },
+          {
+            "name": "from_ply",
+            "in": "query",
+            "required": false,
+            "description": "Start at the position after this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "to_ply",
+            "in": "query",
+            "required": false,
+            "description": "Stop at the position after this many half-moves. 20 is after 10 moves each",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "tablebase",
+            "in": "query",
+            "required": false,
+            "description": "Ask Lichess for exact results in endgames",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "default": "true"
+            }
+          },
+          {
             "name": "callback",
             "in": "query",
             "required": false,
@@ -2673,6 +5633,82 @@
             }
           },
           {
+            "name": "from_ply",
+            "in": "query",
+            "required": false,
+            "description": "Start at the position after this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "to_ply",
+            "in": "query",
+            "required": false,
+            "description": "Stop at the position after this many half-moves. 20 is after 10 moves each",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "description": "What to send, comma separated. win_chances is White’s win chance at every position, clock adds the clock to each move",
+            "schema": {
+              "type": "string",
+              "pattern": "^(evaluations|tablebase|clock|win_chances)(,(evaluations|tablebase|clock|win_chances))*$",
+              "default": "evaluations,tablebase"
+            }
+          },
+          {
+            "name": "partial",
+            "in": "query",
+            "required": false,
+            "description": "Also show games that have not been analysed as a whole, with whatever is known",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "default": "false"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "description": "Whose evaluations to use: any prefers Lichess’s, which are usually deeper",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "any",
+                "lichess",
+                "stockfish"
+              ],
+              "default": "any"
+            }
+          },
+          {
+            "name": "opening_rule",
+            "in": "query",
+            "required": false,
+            "description": "How a game’s Lichess opening is named: book is the last name before the game left the openings list, last is the last name it reached at all",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "book",
+                "last"
+              ],
+              "default": "book"
+            }
+          },
+          {
             "name": "win_chance",
             "in": "query",
             "required": false,
@@ -2700,6 +5736,129 @@
           },
           "304": {
             "description": "Not modified since the ETag sent in If-None-Match."
+          },
+          "default": {
+            "description": "An error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/games/analysis": {
+      "post": {
+        "operationId": "analysis_start_games",
+        "summary": "Analyse a list of games",
+        "description": "Analyse the games you name, in the order given.",
+        "tags": [
+          "Engine analysis"
+        ],
+        "parameters": [
+          {
+            "name": "nodes",
+            "in": "query",
+            "required": false,
+            "description": "Nodes per Stockfish search. 50000 is the usual; more is deeper and slower",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "50000",
+                "250000",
+                "1000000",
+                "5000000"
+              ],
+              "default": "50000"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "description": "any uses Lichess’s evaluations where there are some. stockfish searches every position here, so all come from the same engine",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "any",
+                "stockfish"
+              ],
+              "default": "any"
+            }
+          },
+          {
+            "name": "from_ply",
+            "in": "query",
+            "required": false,
+            "description": "Start at the position after this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "to_ply",
+            "in": "query",
+            "required": false,
+            "description": "Stop at the position after this many half-moves. 20 is after 10 moves each",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "tablebase",
+            "in": "query",
+            "required": false,
+            "description": "Ask Lichess for exact results in endgames",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "default": "true"
+            }
+          },
+          {
+            "name": "callback",
+            "in": "query",
+            "required": false,
+            "description": "An address to POST the job to when it ends. Its host must be in CALLBACK_HOSTS: this computer, unless set",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:https?://\\S{1,500})$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "One game ID per line, up to 1000",
+          "content": {
+            "text/plain": {
+              "schema": {
+                "type": "string",
+                "maxLength": 131072
+              },
+              "example": "8fd45e96-d74f-11f1-aff3-2bec8d01000b"
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The job, new or already under way. Its address is in Location.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
           },
           "default": {
             "description": "An error.",
@@ -2759,6 +5918,49 @@
             }
           },
           {
+            "name": "username",
+            "in": "query",
+            "required": false,
+            "description": "Only games this player played",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[\\w-]{1,50})$"
+            }
+          },
+          {
+            "name": "round",
+            "in": "query",
+            "required": false,
+            "description": "Tournaments: only this round",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            }
+          },
+          {
+            "name": "group",
+            "in": "query",
+            "required": false,
+            "description": "Tournaments: only this group of each round",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000
+            }
+          },
+          {
+            "name": "board",
+            "in": "query",
+            "required": false,
+            "description": "Team matches: only this board",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000
+            }
+          },
+          {
             "name": "nodes",
             "in": "query",
             "required": false,
@@ -2772,6 +5974,56 @@
                 "5000000"
               ],
               "default": "50000"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "description": "any uses Lichess’s evaluations where there are some. stockfish searches every position here, so all come from the same engine",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "any",
+                "stockfish"
+              ],
+              "default": "any"
+            }
+          },
+          {
+            "name": "from_ply",
+            "in": "query",
+            "required": false,
+            "description": "Start at the position after this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "to_ply",
+            "in": "query",
+            "required": false,
+            "description": "Stop at the position after this many half-moves. 20 is after 10 moves each",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "tablebase",
+            "in": "query",
+            "required": false,
+            "description": "Ask Lichess for exact results in endgames",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "default": "true"
             }
           },
           {
@@ -2845,25 +6097,20 @@
             "name": "time_class",
             "in": "query",
             "required": false,
-            "description": "Only this time class",
+            "description": "Only these time classes, comma separated",
             "schema": {
               "type": "string",
-              "enum": [
-                "classical",
-                "rapid",
-                "blitz",
-                "bullet"
-              ]
+              "pattern": "^(classical|rapid|blitz|bullet)(,(classical|rapid|blitz|bullet))*$"
             }
           },
           {
             "name": "time_control",
             "in": "query",
             "required": false,
-            "description": "Only this time control: base seconds and increment such as 180+2 or 600",
+            "description": "Only these time controls, comma separated: base seconds and increment such as 180+2 or 600",
             "schema": {
               "type": "string",
-              "pattern": "^(?:\\d{1,6}(\\+\\d{1,4})?)$"
+              "pattern": "^(?:\\d{1,6}(\\+\\d{1,4})?(,\\d{1,6}(\\+\\d{1,4})?){0,19})$"
             }
           },
           {
@@ -2877,6 +6124,135 @@
                 "true",
                 "false"
               ]
+            }
+          },
+          {
+            "name": "rules",
+            "in": "query",
+            "required": false,
+            "description": "Only these rules, comma separated: chess for standard games, or a variant such as chess960",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\w+(,\\w+){0,19})$"
+            }
+          },
+          {
+            "name": "colour",
+            "in": "query",
+            "required": false,
+            "description": "Only games the player had this colour in",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "white",
+                "black"
+              ]
+            }
+          },
+          {
+            "name": "result",
+            "in": "query",
+            "required": false,
+            "description": "Only games the player won, drew or lost, comma separated",
+            "schema": {
+              "type": "string",
+              "pattern": "^(win|draw|loss)(,(win|draw|loss))*$"
+            }
+          },
+          {
+            "name": "ending",
+            "in": "query",
+            "required": false,
+            "description": "Only games that ended these ways, comma separated: the result code of the side that didn’t win, such as timeout or resigned",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\w+(,\\w+){0,19})$"
+            }
+          },
+          {
+            "name": "eco",
+            "in": "query",
+            "required": false,
+            "description": "Only games the site gave this ECO code, or one starting with it",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[A-Ea-e]\\d{0,2})$"
+            }
+          },
+          {
+            "name": "opponent",
+            "in": "query",
+            "required": false,
+            "description": "Only games against this opponent",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[\\w-]{1,50})$"
+            }
+          },
+          {
+            "name": "min_opponent_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only opponents rated at least this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "max_opponent_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only opponents rated at most this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "min_player_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only games where the player was rated at least this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "max_player_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only games where the player was rated at most this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "min_plies",
+            "in": "query",
+            "required": false,
+            "description": "Only games of at least this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "max_plies",
+            "in": "query",
+            "required": false,
+            "description": "Only games of at most this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
             }
           },
           {
@@ -2924,6 +6300,37 @@
             }
           },
           {
+            "name": "skip",
+            "in": "query",
+            "required": false,
+            "description": "Leave out this many of the most recent games, of those the other filters leave. With last, gives an earlier stretch of games",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          },
+          {
+            "name": "last",
+            "in": "query",
+            "required": false,
+            "description": "Only the most recent games, this many, of those the other filters leave",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000
+            }
+          },
+          {
+            "name": "fen",
+            "in": "query",
+            "required": false,
+            "description": "Only games that reached this position, in any move order",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "required": false,
@@ -2932,6 +6339,82 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 100000
+            }
+          },
+          {
+            "name": "from_ply",
+            "in": "query",
+            "required": false,
+            "description": "Start at the position after this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "to_ply",
+            "in": "query",
+            "required": false,
+            "description": "Stop at the position after this many half-moves. 20 is after 10 moves each",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "description": "What to send, comma separated. win_chances is White’s win chance at every position, clock adds the clock to each move",
+            "schema": {
+              "type": "string",
+              "pattern": "^(evaluations|tablebase|clock|win_chances)(,(evaluations|tablebase|clock|win_chances))*$",
+              "default": "evaluations,tablebase"
+            }
+          },
+          {
+            "name": "partial",
+            "in": "query",
+            "required": false,
+            "description": "Also show games that have not been analysed as a whole, with whatever is known",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "default": "false"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "description": "Whose evaluations to use: any prefers Lichess’s, which are usually deeper",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "any",
+                "lichess",
+                "stockfish"
+              ],
+              "default": "any"
+            }
+          },
+          {
+            "name": "opening_rule",
+            "in": "query",
+            "required": false,
+            "description": "How a game’s Lichess opening is named: book is the last name before the game left the openings list, last is the last name it reached at all",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "book",
+                "last"
+              ],
+              "default": "book"
             }
           },
           {
@@ -3013,25 +6496,20 @@
             "name": "time_class",
             "in": "query",
             "required": false,
-            "description": "Only this time class",
+            "description": "Only these time classes, comma separated",
             "schema": {
               "type": "string",
-              "enum": [
-                "classical",
-                "rapid",
-                "blitz",
-                "bullet"
-              ]
+              "pattern": "^(classical|rapid|blitz|bullet)(,(classical|rapid|blitz|bullet))*$"
             }
           },
           {
             "name": "time_control",
             "in": "query",
             "required": false,
-            "description": "Only this time control: base seconds and increment such as 180+2 or 600",
+            "description": "Only these time controls, comma separated: base seconds and increment such as 180+2 or 600",
             "schema": {
               "type": "string",
-              "pattern": "^(?:\\d{1,6}(\\+\\d{1,4})?)$"
+              "pattern": "^(?:\\d{1,6}(\\+\\d{1,4})?(,\\d{1,6}(\\+\\d{1,4})?){0,19})$"
             }
           },
           {
@@ -3045,6 +6523,135 @@
                 "true",
                 "false"
               ]
+            }
+          },
+          {
+            "name": "rules",
+            "in": "query",
+            "required": false,
+            "description": "Only these rules, comma separated: chess for standard games, or a variant such as chess960",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\w+(,\\w+){0,19})$"
+            }
+          },
+          {
+            "name": "colour",
+            "in": "query",
+            "required": false,
+            "description": "Only games the player had this colour in",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "white",
+                "black"
+              ]
+            }
+          },
+          {
+            "name": "result",
+            "in": "query",
+            "required": false,
+            "description": "Only games the player won, drew or lost, comma separated",
+            "schema": {
+              "type": "string",
+              "pattern": "^(win|draw|loss)(,(win|draw|loss))*$"
+            }
+          },
+          {
+            "name": "ending",
+            "in": "query",
+            "required": false,
+            "description": "Only games that ended these ways, comma separated: the result code of the side that didn’t win, such as timeout or resigned",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\w+(,\\w+){0,19})$"
+            }
+          },
+          {
+            "name": "eco",
+            "in": "query",
+            "required": false,
+            "description": "Only games the site gave this ECO code, or one starting with it",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[A-Ea-e]\\d{0,2})$"
+            }
+          },
+          {
+            "name": "opponent",
+            "in": "query",
+            "required": false,
+            "description": "Only games against this opponent",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[\\w-]{1,50})$"
+            }
+          },
+          {
+            "name": "min_opponent_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only opponents rated at least this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "max_opponent_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only opponents rated at most this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "min_player_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only games where the player was rated at least this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "max_player_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only games where the player was rated at most this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "min_plies",
+            "in": "query",
+            "required": false,
+            "description": "Only games of at least this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "max_plies",
+            "in": "query",
+            "required": false,
+            "description": "Only games of at most this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
             }
           },
           {
@@ -3092,15 +6699,181 @@
             }
           },
           {
+            "name": "skip",
+            "in": "query",
+            "required": false,
+            "description": "Leave out this many of the most recent games, of those the other filters leave. With last, gives an earlier stretch of games",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          },
+          {
+            "name": "last",
+            "in": "query",
+            "required": false,
+            "description": "Only the most recent games, this many, of those the other filters leave",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000
+            }
+          },
+          {
+            "name": "fen",
+            "in": "query",
+            "required": false,
+            "description": "Only games that reached this position, in any move order",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from_ply",
+            "in": "query",
+            "required": false,
+            "description": "Start at the position after this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "to_ply",
+            "in": "query",
+            "required": false,
+            "description": "Stop at the position after this many half-moves. 20 is after 10 moves each",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "phases",
+            "in": "query",
+            "required": false,
+            "description": "Only moves in these phases of the game, comma separated",
+            "schema": {
+              "type": "string",
+              "pattern": "^(opening|middlegame|endgame)(,(opening|middlegame|endgame))*$"
+            }
+          },
+          {
+            "name": "min_clock",
+            "in": "query",
+            "required": false,
+            "description": "Only moves started with at least this many seconds left",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          },
+          {
+            "name": "max_clock",
+            "in": "query",
+            "required": false,
+            "description": "Only moves started with less than this many seconds left",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          },
+          {
+            "name": "skip_book",
+            "in": "query",
+            "required": false,
+            "description": "Leave out moves still on a named Lichess opening line",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "default": "false"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "description": "Whose evaluations to use: any prefers Lichess’s, which are usually deeper",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "any",
+                "lichess",
+                "stockfish"
+              ],
+              "default": "any"
+            }
+          },
+          {
+            "name": "unit",
+            "in": "query",
+            "required": false,
+            "description": "Count centipawns, or win chance from 0 to 100, lost",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "cp",
+                "win_chance"
+              ],
+              "default": "cp"
+            }
+          },
+          {
+            "name": "min_win_chance",
+            "in": "query",
+            "required": false,
+            "description": "Only moves played with at least this win chance, for the side moving",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "max_win_chance",
+            "in": "query",
+            "required": false,
+            "description": "Only moves played with less than this win chance",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 101
+            }
+          },
+          {
+            "name": "cap",
+            "in": "query",
+            "required": false,
+            "description": "With cp: count mates and bigger scores as this many centipawns",
+            "schema": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 100000,
+              "default": 1000
+            }
+          },
+          {
             "name": "by",
             "in": "query",
             "required": false,
-            "description": "Also count by phase, by time class, or not",
+            "description": "Also count in these groups, or not. result is the game’s for the player, and colour is the side moving",
             "schema": {
               "type": "string",
               "enum": [
                 "phase",
                 "time_class",
+                "time_control",
+                "colour",
+                "result",
+                "ply",
                 "none"
               ],
               "default": "phase"
@@ -3110,7 +6883,7 @@
             "name": "edges",
             "in": "query",
             "required": false,
-            "description": "Bucket edges in centipawns, comma separated and going up. Default: 0,1,10,25,50,100,200,300,500",
+            "description": "Bucket edges in the unit, comma separated and going up. Default: 0,1,10,25,50,100,200,300,500 centipawns, or 0,1,2,5,10,15,20,30,50 win chance",
             "schema": {
               "type": "string",
               "pattern": "^(?:\\d{1,4}(,\\d{1,4}){0,19})$"
@@ -3206,6 +6979,20 @@
             }
           },
           {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "description": "false to use only what is already known, without starting Stockfish",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "default": "true"
+            }
+          },
+          {
             "name": "win_chance",
             "in": "query",
             "required": false,
@@ -3292,6 +7079,35 @@
             }
           },
           {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "description": "false to use only what is already known, without starting Stockfish",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "default": "true"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "description": "Whose evaluations to use: any prefers Lichess’s, which are usually deeper",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "any",
+                "lichess",
+                "stockfish"
+              ],
+              "default": "any"
+            }
+          },
+          {
             "name": "win_chance",
             "in": "query",
             "required": false,
@@ -3337,7 +7153,7 @@
       "get": {
         "operationId": "analysis_top_moves",
         "summary": "Top moves",
-        "description": "The three best moves in a position.",
+        "description": "The best few moves in a position.",
         "tags": [
           "Engine analysis"
         ],
@@ -3349,6 +7165,72 @@
             "description": "Position as a FEN. The two move counters can be left out",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Moves, up to 10",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10,
+              "default": 3
+            }
+          },
+          {
+            "name": "moves",
+            "in": "query",
+            "required": false,
+            "description": "Rank these moves only, comma separated, in SAN or UCI. All of them are listed, whatever the limit",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[\\w+#=-]{2,10}(,[\\w+#=-]{2,10}){0,19})$"
+            }
+          },
+          {
+            "name": "nodes",
+            "in": "query",
+            "required": false,
+            "description": "Nodes per Stockfish search. 50000 is the usual; more is deeper and slower",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "50000",
+                "250000",
+                "1000000",
+                "5000000"
+              ],
+              "default": "50000"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "description": "any scores the moves with Lichess’s evaluations if it has one for each. stockfish always uses the search made here",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "any",
+                "stockfish"
+              ],
+              "default": "any"
+            }
+          },
+          {
+            "name": "win_chance",
+            "in": "query",
+            "required": false,
+            "description": "Add each score as a win chance from 0 to 100, by Lichess’s formula",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "default": "false"
             }
           }
         ],
@@ -3402,6 +7284,20 @@
                 "5000000"
               ],
               "default": "50000"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "description": "any uses Lichess’s evaluations where there are some. stockfish searches every position here, so all come from the same engine",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "any",
+                "stockfish"
+              ],
+              "default": "any"
             }
           },
           {
@@ -3469,6 +7365,21 @@
             "schema": {
               "type": "string",
               "pattern": "^(?:\\d{1,15})$"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "description": "Whose evaluations to use: any prefers Lichess’s, which are usually deeper",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "any",
+                "lichess",
+                "stockfish"
+              ],
+              "default": "any"
             }
           },
           {
@@ -3568,6 +7479,41 @@
             }
           },
           {
+            "name": "from_ply",
+            "in": "query",
+            "required": false,
+            "description": "Start at the position after this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "to_ply",
+            "in": "query",
+            "required": false,
+            "description": "Stop at the position after this many half-moves. 20 is after 10 moves each",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "colour",
+            "in": "query",
+            "required": false,
+            "description": "Only positions with this side to move",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "white",
+                "black"
+              ]
+            }
+          },
+          {
             "name": "top",
             "in": "query",
             "required": false,
@@ -3661,6 +7607,17 @@
               ],
               "default": "rapid"
             }
+          },
+          {
+            "name": "top",
+            "in": "query",
+            "required": false,
+            "description": "Only the most likely moves, this many. Default: every legal move",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 250
+            }
           }
         ],
         "responses": {
@@ -3719,6 +7676,19 @@
                 "WCM"
               ]
             }
+          },
+          {
+            "name": "downloaded",
+            "in": "query",
+            "required": false,
+            "description": "Only players who are, or are not, downloaded",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
           }
         ],
         "responses": {
@@ -3765,6 +7735,28 @@
             "schema": {
               "type": "string",
               "pattern": "^(live_rapid|live_blitz|live_bullet|live_bughouse|live_blitz960|live_threecheck|live_crazyhouse|live_kingofthehill|lessons|tactics|rush|battle)(,(live_rapid|live_blitz|live_bullet|live_bughouse|live_blitz960|live_threecheck|live_crazyhouse|live_kingofthehill|lessons|tactics|rush|battle))*$"
+            }
+          },
+          {
+            "name": "country",
+            "in": "query",
+            "required": false,
+            "description": "Only players from this country, as a two-letter code",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[A-Za-z]{2})$"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Players on each board, up to 50",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 50
             }
           }
         ],
@@ -3815,6 +7807,16 @@
                 "true",
                 "false"
               ]
+            }
+          },
+          {
+            "name": "platform",
+            "in": "query",
+            "required": false,
+            "description": "Only streamers on this platform, such as twitch or youtube",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\w{1,30})$"
             }
           }
         ],
@@ -3937,15 +7939,54 @@
             }
           },
           {
+            "name": "from_ply",
+            "in": "query",
+            "required": false,
+            "description": "Start at the position after this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000,
+              "default": 0
+            }
+          },
+          {
             "name": "plies",
             "in": "query",
             "required": false,
-            "description": "How many positions from the start, up to 60",
+            "description": "How many positions from there, up to 60",
             "schema": {
               "type": "integer",
               "minimum": 1,
               "maximum": 60,
               "default": 20
+            }
+          },
+          {
+            "name": "colour",
+            "in": "query",
+            "required": false,
+            "description": "Only positions with this side to move",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "white",
+                "black"
+              ]
+            }
+          },
+          {
+            "name": "database",
+            "in": "query",
+            "required": false,
+            "description": "Lichess games at the players’ level, or masters’ over-the-board games",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "lichess",
+                "masters"
+              ],
+              "default": "lichess"
             }
           },
           {
@@ -3966,6 +8007,26 @@
             "schema": {
               "type": "string",
               "pattern": "^(0|1000|1200|1400|1600|1800|2000|2200|2500)(,(0|1000|1200|1400|1600|1800|2000|2200|2500))*$"
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "description": "Explorer games from this month on, as YYYY-MM. Masters: from that year",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\d{4}-(0[1-9]|1[0-2]))$"
+            }
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "required": false,
+            "description": "Explorer games up to this month, as YYYY-MM. Masters: up to that year",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\d{4}-(0[1-9]|1[0-2]))$"
             }
           },
           {
@@ -4044,25 +8105,20 @@
             "name": "time_class",
             "in": "query",
             "required": false,
-            "description": "Only this time class",
+            "description": "Only these time classes, comma separated",
             "schema": {
               "type": "string",
-              "enum": [
-                "classical",
-                "rapid",
-                "blitz",
-                "bullet"
-              ]
+              "pattern": "^(classical|rapid|blitz|bullet)(,(classical|rapid|blitz|bullet))*$"
             }
           },
           {
             "name": "time_control",
             "in": "query",
             "required": false,
-            "description": "Only this time control: base seconds and increment such as 180+2 or 600",
+            "description": "Only these time controls, comma separated: base seconds and increment such as 180+2 or 600",
             "schema": {
               "type": "string",
-              "pattern": "^(?:\\d{1,6}(\\+\\d{1,4})?)$"
+              "pattern": "^(?:\\d{1,6}(\\+\\d{1,4})?(,\\d{1,6}(\\+\\d{1,4})?){0,19})$"
             }
           },
           {
@@ -4076,6 +8132,135 @@
                 "true",
                 "false"
               ]
+            }
+          },
+          {
+            "name": "rules",
+            "in": "query",
+            "required": false,
+            "description": "Only these rules, comma separated: chess for standard games, or a variant such as chess960",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\w+(,\\w+){0,19})$"
+            }
+          },
+          {
+            "name": "colour",
+            "in": "query",
+            "required": false,
+            "description": "Only games the player had this colour in",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "white",
+                "black"
+              ]
+            }
+          },
+          {
+            "name": "result",
+            "in": "query",
+            "required": false,
+            "description": "Only games the player won, drew or lost, comma separated",
+            "schema": {
+              "type": "string",
+              "pattern": "^(win|draw|loss)(,(win|draw|loss))*$"
+            }
+          },
+          {
+            "name": "ending",
+            "in": "query",
+            "required": false,
+            "description": "Only games that ended these ways, comma separated: the result code of the side that didn’t win, such as timeout or resigned",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\w+(,\\w+){0,19})$"
+            }
+          },
+          {
+            "name": "eco",
+            "in": "query",
+            "required": false,
+            "description": "Only games the site gave this ECO code, or one starting with it",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[A-Ea-e]\\d{0,2})$"
+            }
+          },
+          {
+            "name": "opponent",
+            "in": "query",
+            "required": false,
+            "description": "Only games against this opponent",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[\\w-]{1,50})$"
+            }
+          },
+          {
+            "name": "min_opponent_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only opponents rated at least this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "max_opponent_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only opponents rated at most this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "min_player_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only games where the player was rated at least this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "max_player_rating",
+            "in": "query",
+            "required": false,
+            "description": "Only games where the player was rated at most this",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4000
+            }
+          },
+          {
+            "name": "min_plies",
+            "in": "query",
+            "required": false,
+            "description": "Only games of at least this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "max_plies",
+            "in": "query",
+            "required": false,
+            "description": "Only games of at most this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
             }
           },
           {
@@ -4136,6 +8321,59 @@
             }
           },
           {
+            "name": "skip",
+            "in": "query",
+            "required": false,
+            "description": "Leave out this many of the most recent games, of those the other filters leave. With last, gives an earlier stretch of games",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          },
+          {
+            "name": "last",
+            "in": "query",
+            "required": false,
+            "description": "Only the most recent games, this many, of those the other filters leave",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000
+            }
+          },
+          {
+            "name": "fen",
+            "in": "query",
+            "required": false,
+            "description": "Only games that reached this position, in any move order",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from_ply",
+            "in": "query",
+            "required": false,
+            "description": "Only puzzles met after at least this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
+            "name": "to_ply",
+            "in": "query",
+            "required": false,
+            "description": "Only puzzles met after at most this many half-moves",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            }
+          },
+          {
             "name": "solver",
             "in": "query",
             "required": false,
@@ -4152,7 +8390,7 @@
             "name": "themes",
             "in": "query",
             "required": false,
-            "description": "Theme keys, comma separated. A puzzle needs one of them",
+            "description": "Theme keys, comma separated",
             "schema": {
               "type": "string",
               "pattern": "^(?:\\w+(,\\w+){0,19})$"
@@ -4180,6 +8418,52 @@
               "minimum": 0,
               "maximum": 4000,
               "default": 4000
+            }
+          },
+          {
+            "name": "themes_match",
+            "in": "query",
+            "required": false,
+            "description": "Whether a puzzle needs any of the themes, or all of them",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "any",
+                "all"
+              ],
+              "default": "any"
+            }
+          },
+          {
+            "name": "without_themes",
+            "in": "query",
+            "required": false,
+            "description": "Leave out puzzles with any of these themes, comma separated",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\w+(,\\w+){0,19})$"
+            }
+          },
+          {
+            "name": "min_plays",
+            "in": "query",
+            "required": false,
+            "description": "Only puzzles played at least this many times",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000000
+            }
+          },
+          {
+            "name": "min_popularity",
+            "in": "query",
+            "required": false,
+            "description": "Only puzzles at least this popular, on Lichess’s scale up to 100",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
             }
           },
           {
@@ -4295,6 +8579,16 @@
             "schema": {
               "type": "string",
               "pattern": "^(?:[A-Ea-e]\\d{0,2})$"
+            }
+          },
+          {
+            "name": "moves",
+            "in": "query",
+            "required": false,
+            "description": "Only lines that start with these moves, in UCI, comma separated",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:[a-h][1-8][a-h][1-8](,[a-h][1-8][a-h][1-8]){0,39})$"
             }
           },
           {
@@ -4419,6 +8713,18 @@
               "minimum": 1,
               "maximum": 50,
               "default": 12
+            }
+          },
+          {
+            "name": "top_games",
+            "in": "query",
+            "required": false,
+            "description": "Notable games to list, up to 15. Lichess may give fewer",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 15,
+              "default": 5
             }
           }
         ],
@@ -4574,7 +8880,7 @@
             "name": "themes",
             "in": "query",
             "required": false,
-            "description": "Theme keys, comma separated. A puzzle needs one of them",
+            "description": "Theme keys, comma separated",
             "schema": {
               "type": "string",
               "pattern": "^(?:\\w+(,\\w+){0,19})$"
@@ -4602,6 +8908,52 @@
               "minimum": 0,
               "maximum": 4000,
               "default": 2000
+            }
+          },
+          {
+            "name": "themes_match",
+            "in": "query",
+            "required": false,
+            "description": "Whether a puzzle needs any of the themes, or all of them",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "any",
+                "all"
+              ],
+              "default": "any"
+            }
+          },
+          {
+            "name": "without_themes",
+            "in": "query",
+            "required": false,
+            "description": "Leave out puzzles with any of these themes, comma separated",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\w+(,\\w+){0,19})$"
+            }
+          },
+          {
+            "name": "min_plays",
+            "in": "query",
+            "required": false,
+            "description": "Only puzzles played at least this many times",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000000
+            }
+          },
+          {
+            "name": "min_popularity",
+            "in": "query",
+            "required": false,
+            "description": "Only puzzles at least this popular, on Lichess’s scale up to 100",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
             }
           },
           {
@@ -4667,7 +9019,7 @@
             "name": "themes",
             "in": "query",
             "required": false,
-            "description": "Theme keys, comma separated. A puzzle needs one of them",
+            "description": "Theme keys, comma separated",
             "schema": {
               "type": "string",
               "pattern": "^(?:\\w+(,\\w+){0,19})$"
@@ -4706,6 +9058,64 @@
               "maximum": 4000,
               "default": 2000
             }
+          },
+          {
+            "name": "themes_match",
+            "in": "query",
+            "required": false,
+            "description": "Whether a puzzle needs any of the themes, or all of them",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "any",
+                "all"
+              ],
+              "default": "any"
+            }
+          },
+          {
+            "name": "without_themes",
+            "in": "query",
+            "required": false,
+            "description": "Leave out puzzles with any of these themes, comma separated",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\w+(,\\w+){0,19})$"
+            }
+          },
+          {
+            "name": "min_plays",
+            "in": "query",
+            "required": false,
+            "description": "Only puzzles played at least this many times",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000000,
+              "default": 100
+            }
+          },
+          {
+            "name": "min_popularity",
+            "in": "query",
+            "required": false,
+            "description": "Only puzzles at least this popular, on Lichess’s scale up to 100",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100,
+              "default": 50
+            }
+          },
+          {
+            "name": "exclude",
+            "in": "query",
+            "required": false,
+            "description": "Puzzle IDs not to give, comma separated, such as ones already seen",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:\\w{1,10}(,\\w{1,10}){0,499})$"
+            }
           }
         ],
         "responses": {
@@ -4743,7 +9153,18 @@
         "tags": [
           "Lichess data"
         ],
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "query",
+            "required": false,
+            "description": "Only themes with these words in the name",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:.{1,100})$"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -4779,7 +9200,18 @@
         "tags": [
           "Lichess data"
         ],
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "query",
+            "required": false,
+            "description": "Only openings with these words in the name",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:.{1,100})$"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -4830,17 +9262,35 @@
             "name": "status",
             "in": "query",
             "required": false,
-            "description": "Only jobs with this status",
+            "description": "Only jobs with these statuses, comma separated",
+            "schema": {
+              "type": "string",
+              "pattern": "^(queued|running|cancelling|done|failed|cancelled)(,(queued|running|cancelling|done|failed|cancelled))*$"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "description": "Only this kind of job",
             "schema": {
               "type": "string",
               "enum": [
-                "queued",
-                "running",
-                "cancelling",
-                "done",
-                "failed",
-                "cancelled"
+                "sync",
+                "analysis",
+                "evaluate"
               ]
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "description": "Only jobs older than the one with this ID, to see further back",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 999999999
             }
           },
           {
@@ -5512,6 +9962,17 @@
           "termination": {
             "type": "string"
           },
+          "initial_fen": {
+            "type": "string",
+            "description": "Only if the game didn't start from the normal position."
+          },
+          "tournament": {
+            "type": "string",
+            "description": "The event the game belongs to."
+          },
+          "match": {
+            "type": "string"
+          },
           "plies": {
             "type": "number",
             "description": "Number of half-moves."
@@ -5530,6 +9991,33 @@
           "reached_at_ply": {
             "type": "number",
             "description": "With the `fen` filter: the half-move at which the game first reached the position."
+          },
+          "lichess_opening": {
+            "$ref": "#/components/schemas/ReachedOpening",
+            "description": "With `include=lichess_opening`: its name on the Lichess list, by `opening_rule`. Missing if it reached no named line."
+          },
+          "phases": {
+            "type": "object",
+            "properties": {
+              "middlegame": {
+                "type": "number"
+              },
+              "endgame": {
+                "type": "number"
+              }
+            },
+            "description": "With `include=phases`: the ply where each starts."
+          },
+          "moves": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GameMove"
+            },
+            "description": "With `include=moves` or `fens`: up to `to_ply` half-moves."
+          },
+          "pgn": {
+            "type": "string",
+            "description": "With `include=pgn`."
           }
         },
         "required": [
@@ -5566,6 +10054,10 @@
           },
           "spent_ms": {
             "type": "number"
+          },
+          "fen": {
+            "type": "string",
+            "description": "With `include=fens`: the position after the move. Standard games only."
           }
         },
         "required": [
@@ -5582,17 +10074,7 @@
           {
             "type": "object",
             "properties": {
-              "initial_fen": {
-                "type": "string",
-                "description": "Only if the game didn't start from the normal position."
-              },
               "final_fen": {
-                "type": "string"
-              },
-              "tournament": {
-                "type": "string"
-              },
-              "match": {
                 "type": "string"
               },
               "moves": {
@@ -5686,10 +10168,25 @@
         ],
         "description": "Counts of games, from the downloaded player's side."
       },
+      "EvaluatedAt": {
+        "type": "object",
+        "properties": {
+          "evaluated": {
+            "type": "number"
+          },
+          "mean_win_chance": {
+            "type": "number"
+          }
+        },
+        "description": "With `at_ply`: the games evaluated after that many half-moves, and the player's average win chance there, 0 to 100."
+      },
       "PlayerMoves": {
         "allOf": [
           {
             "$ref": "#/components/schemas/Results"
+          },
+          {
+            "$ref": "#/components/schemas/EvaluatedAt"
           },
           {
             "type": "object",
@@ -5718,6 +10215,9 @@
                       "$ref": "#/components/schemas/Results"
                     },
                     {
+                      "$ref": "#/components/schemas/EvaluatedAt"
+                    },
+                    {
                       "type": "object",
                       "properties": {
                         "uci": {
@@ -5727,6 +10227,9 @@
                           "type": "string"
                         },
                         "last_played": {
+                          "type": "number"
+                        },
+                        "mean_ms": {
                           "type": "number"
                         }
                       },
@@ -5764,6 +10267,10 @@
               },
               "san": {
                 "type": "string"
+              },
+              "white_win_chance": {
+                "type": "number",
+                "description": "With `win_chance=true`: White's win chance after the move, 0 to 100. Missing if the position hasn't been evaluated."
               },
               "moves": {
                 "type": "array",
@@ -5848,7 +10355,8 @@
                 "type": "object",
                 "additionalProperties": {
                   "$ref": "#/components/schemas/TimeSpread"
-                }
+                },
+                "description": "With `include=phase`."
               },
               "by_time_left": {
                 "type": "array",
@@ -5874,13 +10382,31 @@
                     }
                   ]
                 },
-                "description": "By the share of the starting time left before the move, such as 0-10 for under 10%."
+                "description": "With `include=time_left`: by the share of the starting time left before the move, such as 0-10 for under 10%."
+              },
+              "by_ply": {
+                "type": "array",
+                "items": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/TimeSpread"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "ply": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "ply"
+                      ]
+                    }
+                  ]
+                },
+                "description": "With `include=ply`: by the half-moves played before the move, from 0."
               }
-            },
-            "required": [
-              "by_phase",
-              "by_time_left"
-            ]
+            }
           }
         ]
       },
@@ -5904,6 +10430,143 @@
         ],
         "description": "Time spent on moves in a player's live games with clock times, for them and their opponents."
       },
+      "OpeningResults": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Results"
+          },
+          {
+            "$ref": "#/components/schemas/EvaluatedAt"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "eco": {
+                "type": "string",
+                "description": "With `by=name`."
+              },
+              "fen": {
+                "type": "string",
+                "description": "Where the opening's shortest named line ends."
+              }
+            },
+            "required": [
+              "name",
+              "fen"
+            ]
+          }
+        ]
+      },
+      "PlayerOpenings": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Results"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "by": {
+                "enum": [
+                  "name",
+                  "family"
+                ]
+              },
+              "unnamed": {
+                "type": "number",
+                "description": "Games that reached no named line. They are in the totals but in no opening."
+              },
+              "openings": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/OpeningResults"
+                },
+                "description": "Most games first."
+              }
+            },
+            "required": [
+              "by",
+              "unnamed",
+              "openings"
+            ]
+          }
+        ],
+        "description": "A player's standard games by the Lichess opening they went into."
+      },
+      "ResultGroup": {
+        "enum": [
+          "ending",
+          "previous",
+          "colour",
+          "time_class",
+          "time_control",
+          "rules",
+          "rated",
+          "opponent_rating",
+          "hour",
+          "weekday",
+          "date",
+          "month",
+          "year"
+        ]
+      },
+      "PlayerResults": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Results"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "by": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ResultGroup"
+                }
+              },
+              "groups": {
+                "type": "array",
+                "items": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Results"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EvaluatedAt"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "key": {
+                          "type": "string"
+                        },
+                        "keys": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "key",
+                        "keys"
+                      ]
+                    }
+                  ]
+                },
+                "description": "`keys` has the group by each thing asked for, and `key` is the same joined with commas. For `ending` it is the result code of the side that didn't win; for `previous`, `first` in a session, or what the games just before it were, such as `loss_2` after exactly two losses in a row; for `opponent_rating`, the bottom of the band."
+              }
+            },
+            "required": [
+              "by",
+              "groups"
+            ]
+          }
+        ],
+        "description": "A player's results in groups. Aborted games are left out."
+      },
       "LossSpread": {
         "type": "object",
         "properties": {
@@ -5911,7 +10574,12 @@
             "type": "number"
           },
           "mean_cp": {
-            "type": "number"
+            "type": "number",
+            "description": "With `unit=cp`."
+          },
+          "mean_win_chance": {
+            "type": "number",
+            "description": "With `unit=win_chance`."
           },
           "counts": {
             "type": "array",
@@ -5940,7 +10608,7 @@
                 "additionalProperties": {
                   "$ref": "#/components/schemas/LossSpread"
                 },
-                "description": "By phase, time class or nothing, as `by` asked."
+                "description": "Keyed by what `by` asked for, such as the phase."
               }
             },
             "required": [
@@ -5952,6 +10620,12 @@
       "ScoreLoss": {
         "type": "object",
         "properties": {
+          "unit": {
+            "enum": [
+              "cp",
+              "win_chance"
+            ]
+          },
           "edges": {
             "type": "array",
             "items": {
@@ -5963,6 +10637,10 @@
             "enum": [
               "phase",
               "time_class",
+              "time_control",
+              "colour",
+              "result",
+              "ply",
               "none"
             ]
           },
@@ -5981,6 +10659,7 @@
           }
         },
         "required": [
+          "unit",
           "edges",
           "by",
           "games",
@@ -5988,7 +10667,7 @@
           "player",
           "opponent"
         ],
-        "description": "How much each move of a player's analysed games lost, in centipawns, for them and their opponents."
+        "description": "How much each move of a player's analysed games lost, in centipawns or win chance, for them and their opponents."
       },
       "PlayerPuzzles": {
         "type": "object",
@@ -7098,6 +11777,12 @@
                   },
                   "score": {
                     "$ref": "#/components/schemas/MoveScore"
+                  },
+                  "clock_ms": {
+                    "type": "number"
+                  },
+                  "spent_ms": {
+                    "type": "number"
                   }
                 },
                 "required": [
@@ -7136,15 +11821,16 @@
             "description": "The game this belongs to."
           },
           "analysed_at": {
-            "type": "number"
+            "type": "number",
+            "description": "Missing if the game hasn't been analysed as a whole, which only `partial=true` shows."
           },
           "complete": {
             "type": "boolean",
             "description": "False if a move couldn't be read, so the positions stop early."
           },
           "opening": {
-            "$ref": "#/components/schemas/Opening",
-            "description": "The last named Lichess opening the game reached."
+            "$ref": "#/components/schemas/ReachedOpening",
+            "description": "The Lichess opening, named by `opening_rule`."
           },
           "phases": {
             "type": "object",
@@ -7158,17 +11844,31 @@
             },
             "description": "Where each phase starts, as a ply, divided the way Lichess does: the middlegame at the first position with 10 or fewer pieces (kings and pawns not counted), a sparse back rank, or the armies in contact; the endgame at the first with 6 or fewer. Missing if the game never got there. A game can go from opening to endgame."
           },
+          "win_chances": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "description": "With `include=win_chances`: White's win chance at each of `positions`, by its preferred evaluation. Null where there is none."
+          },
           "positions": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/AnalysedPosition"
-            }
+            },
+            "description": "From `from_ply` to `to_ply`. Their `evaluations` are empty if `include` leaves them out."
           }
         },
         "required": [
           "@id",
           "game",
-          "analysed_at",
           "complete",
           "phases",
           "positions"
@@ -7268,6 +11968,9 @@
                 "mate": {
                   "type": "number"
                 },
+                "win_chance": {
+                  "type": "number"
+                },
                 "depth": {
                   "type": "number"
                 }
@@ -7286,7 +11989,7 @@
           "source",
           "moves"
         ],
-        "description": "The best moves in a position, best first. Fewer than three if there are fewer legal moves."
+        "description": "The best moves in a position, best first. Fewer than `limit` if there are fewer legal moves."
       },
       "BatchEvaluations": {
         "type": "object",
@@ -7350,7 +12053,7 @@
                 "probability"
               ]
             },
-            "description": "Every legal move, most likely first. Probabilities add up to about 1."
+            "description": "Every legal move, or the `top` most likely, most likely first. All of them add up to about 1."
           }
         },
         "required": [
@@ -7467,7 +12170,7 @@
                 "moves"
               ]
             },
-            "description": "Every position with a move played from it."
+            "description": "Every position with a move played from it, of those asked for."
           }
         },
         "required": [
@@ -7484,12 +12187,18 @@
           "game": {
             "type": "string"
           },
+          "database": {
+            "enum": [
+              "masters",
+              "lichess"
+            ]
+          },
           "speeds": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "Lichess speeds counted."
+            "description": "Lichess speeds counted. Empty for masters."
           },
           "positions": {
             "type": "array",
@@ -7507,7 +12216,7 @@
                   "items": {
                     "type": "string"
                   },
-                  "description": "Lichess rating bands counted, such as 1600 for 1600 to 1799."
+                  "description": "Lichess rating bands counted, such as 1600 for 1600 to 1799. Empty for masters."
                 },
                 "white": {
                   "type": "number",
@@ -7593,7 +12302,7 @@
                 "moves"
               ]
             },
-            "description": "Positions from the start, until the explorer has no games or `plies` is reached."
+            "description": "Positions from `from_ply`, until the explorer has no games or `plies` is reached."
           },
           "complete": {
             "type": "boolean",
@@ -7605,6 +12314,7 @@
         },
         "required": [
           "game",
+          "database",
           "speeds",
           "positions",
           "complete"
@@ -7625,6 +12335,25 @@
           "eco",
           "name"
         ]
+      },
+      "ReachedOpening": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Opening"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "ply": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "ply"
+            ]
+          }
+        ],
+        "description": "The opening a game went into, and the ply at which it reached the position with that name."
       },
       "PositionOpening": {
         "type": "object",
@@ -8149,15 +12878,54 @@
               "since": {
                 "type": "string"
               },
+              "until": {
+                "type": "string"
+              },
               "positions": {
                 "type": "number"
               },
               "checksum": {
                 "type": "string"
               },
+              "profile_only": {
+                "type": "boolean",
+                "description": "Only the profile and ratings."
+              },
+              "offset": {
+                "type": "number",
+                "description": "Club or country: which members."
+              },
+              "downloaded": {
+                "type": "boolean"
+              },
               "nodes": {
                 "type": "number",
                 "description": "Nodes per search, when deeper than usual."
+              },
+              "source": {
+                "const": "stockfish",
+                "description": "Every position searched here, even where Lichess has an evaluation."
+              },
+              "from_ply": {
+                "type": "number",
+                "description": "Analysis of part of each game."
+              },
+              "to_ply": {
+                "type": "number"
+              },
+              "tablebase": {
+                "type": "boolean"
+              },
+              "filters": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "The other game filters given."
+              },
+              "games": {
+                "type": "number",
+                "description": "Analysis of a list of games: how many."
               }
             },
             "description": "What was asked for."

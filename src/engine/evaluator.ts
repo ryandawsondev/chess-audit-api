@@ -30,9 +30,9 @@ export class Evaluator {
     })
   }
 
-  /** Search a position at the usual budget for its best few moves. Not stored: it ranks more moves than our other searches. */
-  rank(fen: string): Promise<SearchResult> {
-    return this.queued(async () => (await this.search(fen, NODES, TOP_MOVES)).result)
+  /** Search a position for its best few moves. Not stored: it ranks another number of moves than our other searches. */
+  rank(fen: string, count = TOP_MOVES, nodes = NODES, only?: string[]): Promise<SearchResult> {
+    return this.queued(async () => (await this.search(fen, nodes, count, only)).result)
   }
 
   private queued<T>(work: () => Promise<T>): Promise<T> {
@@ -41,7 +41,7 @@ export class Evaluator {
     return run
   }
 
-  private async search(fen: string, nodes: number, multipv: number): Promise<{ name: string; result: SearchResult }> {
+  private async search(fen: string, nodes: number, multipv: number, only?: string[]): Promise<{ name: string; result: SearchResult }> {
     clearTimeout(this.idle)
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
@@ -49,7 +49,7 @@ export class Evaluator {
       const engine = this.engine
       timer = setTimeout(() => engine.kill(), searchTimeoutMs(nodes))
       await engine.newGame()
-      return { name: engine.name, result: await engine.search({ start: fen, moves: [], nodes, multipv }) }
+      return { name: engine.name, result: await engine.search({ start: fen, moves: [], nodes, multipv, only }) }
     } catch (error) {
       this.engine?.kill()
       this.engine = null

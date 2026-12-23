@@ -3,9 +3,12 @@ import { Chess, validateFen } from 'chess.js'
 import type * as Api from '../../docs/public/chess-audit-api-types.ts'
 import { parseTimeControl } from '../chesscom/pgn.ts'
 import type { Evaluation as StoredEvaluation, MoveScore } from '../engine/evaluations.ts'
-import { fenKey, positionKey } from '../engine/replay.ts'
+import { fenKey, positionKey, STANDARD_START } from '../engine/replay.ts'
 import { winChance } from '../engine/winChance.ts'
+import { buildFilter, type GameFilter } from '../games/filter.ts'
 import type { Site } from '../games/store.ts'
+import type { Db } from '../db.ts'
+import { importInfo, type LichessData } from '../lichess/db.ts'
 import { HttpError, opt, seconds, type AppContext, type Row } from './common.ts'
 
 export const SITE_NAME: Record<Site, string> = { chesscom: 'Chess.com', lichess: 'Lichess' }
@@ -15,6 +18,17 @@ export function playerRow(ctx: AppContext, site: Site, username: string): Row {
   if (!row) throw new HttpError(404, `The ${SITE_NAME[site]} player "${username}" has not been downloaded. Send POST /player/${site}/${username}/sync first.`)
   return row
 }
+
+/** The Lichess database, once `data` has been imported into it. */
+export function lichessData(ctx: AppContext, data: LichessData): Db {
+  if (!ctx.lichess || !importInfo(ctx.lichess, data)) {
+    throw new HttpError(503, `The Lichess ${data} have not been imported. Run \`npm run lichess -- ${data}\` and restart.`)
+  }
+  return ctx.lichess
+}
+
+/** Every word of a search is somewhere in the name. */
+export const hasWords = (name: string, search = '') => search.toLowerCase().split(/\s+/).every((w) => name.toLowerCase().includes(w))
 
 export function gameRow(ctx: AppContext, id: string): Row {
   const row = ctx.db.prepare('SELECT * FROM games WHERE id = ?').get(id)
@@ -42,6 +56,9 @@ export function gameSummary(base: string, g: Row): Api.GameSummary {
     rated: g.rated === null ? undefined : g.rated === 1,
     opening: g.eco === null && g.opening_name === null ? undefined : { eco: opt(g.eco), name: opt(g.opening_name), url: opt(g.opening_url) },
     termination: opt(g.termination),
+    initial_fen: g.initial_fen === STANDARD_START ? undefined : opt(g.initial_fen),
+    tournament: opt(g.tournament),
+    match: opt(g.match),
     plies: Number(g.ply_count),
     analysed: g.analysed_at !== null,
     analysed_at: seconds(g.analysed_at),
@@ -56,33 +73,11 @@ export function clockOf(timeControl: string): Pick<Api.GameSummary, 'clock'> {
   return tc ? { clock: { initial: tc.baseSeconds, increment: tc.incrementSeconds } } : {}
 }
 
-export type SqlValue = string | number | bigint | null
-
-/** The WHERE clause for a player's games, from the filters shared by the list, the export and the moves. */
-export function gameFilter(ctx: AppContext, args: Record<string, string>): { where: string; params: Record<string, SqlValue>; position: bigint | null } {
+/** The WHERE clause for a player's games, from the filters every endpoint about them shares. Checks that the player is there. */
+export function gameFilter(ctx: AppContext, args: Record<string, string>): GameFilter & { position: bigint | null } {
   playerRow(ctx, args.site as Site, args.username)
-  const where = ['pg.site = $site', 'pg.username = $username']
-  const params: Record<string, SqlValue> = { site: args.site, username: args.username }
-  if (args.time_class) { where.push('pg.time_class = $time_class'); params.time_class = args.time_class }
-  if (args.time_control) {
-    // Lichess writes 180+0 where Chess.com writes 180.
-    const tc = args.time_control.replace(/\+0$/, '')
-    where.push('g.time_control IN ($tc, $tc_zero)')
-    Object.assign(params, { tc, tc_zero: `${tc}+0` })
-  }
-  if (args.rated) { where.push('g.rated = $rated'); params.rated = Number(args.rated === 'true') }
-  if (args.analysed) where.push(args.analysed === 'true' ? 'g.analysed_at IS NOT NULL' : 'g.analysed_at IS NULL')
-  if (args.from) { where.push('pg.end_time >= $from'); params.from = Number(args.from) }
-  if (args.to) { where.push('pg.end_time < $to'); params.to = Number(args.to) }
-  if (args.analysed_after) { where.push('g.analysed_at >= $analysed_after'); params.analysed_after = Number(args.analysed_after) * 1000 }
-  if (args.updated_after) { where.push('COALESCE(g.updated_at, g.analysed_at, 0) >= $updated_after'); params.updated_after = Number(args.updated_after) * 1000 }
-  let position: bigint | null = null
-  if (args.fen) {
-    position = positionKey(readPosition(args.fen).key)
-    where.push('EXISTS (SELECT 1 FROM game_positions gp WHERE gp.game_id = pg.game_id AND gp.key = $position)')
-    params.position = position
-  }
-  return { where: where.join(' AND '), params, position }
+  const position = args.fen ? positionKey(readPosition(args.fen).key) : null
+  return { ...buildFilter(args, position), position }
 }
 
 /** A legal position from the `fen` parameter, with the move counters filled in. */

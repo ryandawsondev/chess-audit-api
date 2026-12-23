@@ -2,7 +2,7 @@
 
 How likely each move of a game was for a player of the mover’s rating.
 
-Asks [Maia-2](/guide/maia) about every position of a standard game, at the rating of the player to move against their opponent’s, and gives the probability of the move played and where it ranked. A rare move is not a bad one: this says how expected it was, not how good. The ratings are the game’s, which are the site’s ratings after the game: Chess.com and Lichess ratings are on different scales, and Maia-2 learned from Lichess games, so give `white_rating` and `black_rating` to ask about others. Answers are kept, so asking again is quick.
+Asks [Maia-2](/guide/maia) about every position of a standard game, at the rating of the player to move against their opponent’s, and gives the probability of the move played and where it ranked. A rare move is not a bad one: this says how expected it was, not how good. The ratings are the game’s, which are the site’s ratings after the game: Chess.com and Lichess ratings are on different scales, and Maia-2 learned from Lichess games, so give `white_rating` and `black_rating` to ask about others. Answers are kept, so asking again is quick. Each position takes the model a moment, so ask only for the ones you need with `from_ply`, `to_ply` and `colour`.
 
 <Endpoint id="analysis/game-human-moves" />
 

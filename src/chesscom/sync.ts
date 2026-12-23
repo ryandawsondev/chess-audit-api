@@ -9,6 +9,10 @@ export interface SyncOptions {
   full?: boolean
   /** Only fetch months from this one on, e.g. "2024-01". */
   since?: string
+  /** Only fetch months up to this one. */
+  until?: string
+  /** Only the profile and stats, no games. */
+  profileOnly?: boolean
   onProgress?: (done: number, total: number) => void
   /** Checked between months. Months already stored are kept. */
   shouldStop?: () => boolean
@@ -46,6 +50,8 @@ export async function syncPlayer(db: Db, client: PubApiClient, rawUsername: stri
       player_id = excluded.player_id, profile_json = excluded.profile_json, stats_json = excluded.stats_json
   `).run(username, profile.player_id, JSON.stringify(profile), JSON.stringify(stats))
 
+  if (options.profileOnly) return { months_fetched: 0, months_unchanged: 0, games_stored: 0 }
+
   const { archives } = await client.get<GameArchives>(`/player/${encodeURIComponent(username)}/games/archives`)
   const known = new Map<string, { etag: string | null; fetched_at: number | null }>()
   for (const row of db.prepare('SELECT year, month, etag, fetched_at FROM archives WHERE username = ?').all(username)) {
@@ -57,7 +63,10 @@ export async function syncPlayer(db: Db, client: PubApiClient, rawUsername: stri
       const [year, month] = url.split('/').slice(-2).map(Number)
       return { url, year, month }
     })
-    .filter((m) => !options.since || `${m.year}-${String(m.month).padStart(2, '0')}` >= options.since)
+    .filter((m) => {
+      const month = `${m.year}-${String(m.month).padStart(2, '0')}`
+      return (!options.since || month >= options.since) && (!options.until || month <= options.until)
+    })
 
   const plan = months.map((m) => {
     const prev = known.get(`${m.year}-${m.month}`)

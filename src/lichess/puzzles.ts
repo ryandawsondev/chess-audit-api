@@ -43,11 +43,27 @@ export function puzzleById(db: Db, id: string): Puzzle | null {
   return r ? toPuzzle(r) : null
 }
 
-export interface PuzzleQuery {
-  /** Any of these themes (Lichess theme keys); empty = any theme. */
+/** Which puzzles. Every way of choosing puzzles takes these. */
+export interface PuzzleFilter {
+  /** Lichess theme keys. Empty = any theme. */
   themes?: string[]
+  /** All of `themes`, not just one of them. */
+  allThemes?: boolean
+  withoutThemes?: string[]
   minRating: number
   maxRating: number
+  minPlays?: number
+  minPopularity?: number
+}
+
+export function puzzleMatches(f: PuzzleFilter, p: Puzzle): boolean {
+  const has = (t: string) => p.themes.includes(t)
+  return p.rating >= f.minRating && p.rating <= f.maxRating &&
+    (!f.themes?.length || (f.allThemes ? f.themes.every(has) : f.themes.some(has))) &&
+    !f.withoutThemes?.some(has) && p.plays >= (f.minPlays ?? 0) && p.popularity >= (f.minPopularity ?? -100)
+}
+
+export interface PuzzleQuery extends PuzzleFilter {
   /** Puzzle ids to skip (already seen this session). */
   exclude?: string[]
   /** Random source in [0, 1), for tests. */
@@ -55,30 +71,41 @@ export interface PuzzleQuery {
 }
 
 /**
+ * Puzzles looked at from one starting rating. Without a limit, asking for something no puzzle has, such
+ * as two themes that never go together, would read millions of them.
+ */
+export const MAX_LOOK = 2000
+
+/**
  * A random good-quality puzzle in the rating range: pick a random rating in the range, take the
  * puzzles at or just above it, and choose one of those. Not perfectly uniform, but fast on 6M rows.
  */
 export function randomPuzzle(db: Db, q: PuzzleQuery): Puzzle | null {
   const random = q.random ?? Math.random
-  const exclude = new Set(q.exclude ?? [])
-  const themes = q.themes?.length ? q.themes : [null]
+  const exclude = JSON.stringify(q.exclude ?? [])
+  // With all of several themes, look through the rarest one's puzzles.
+  const sizes = q.allThemes && (q.themes?.length ?? 0) > 1 ? puzzleThemeCounts(db) : null
+  const themes = sizes ? [[...q.themes!].sort((a, b) => (sizes[a] ?? 0) - (sizes[b] ?? 0))[0]] : q.themes?.length ? q.themes : [null]
+  const needed = JSON.stringify(sizes ? q.themes : [])
+  const unwanted = JSON.stringify(q.withoutThemes ?? [])
+  const more = `p.plays >= ? AND p.popularity >= ? AND p.id NOT IN (SELECT value FROM json_each(?))
+    AND NOT EXISTS (SELECT 1 FROM json_each(?) t WHERE instr(' ' || p.themes || ' ', ' ' || t.value || ' ') = 0)
+    AND NOT EXISTS (SELECT 1 FROM json_each(?) t WHERE instr(' ' || p.themes || ' ', ' ' || t.value || ' ') > 0)`
+  const rest = [q.minPlays ?? QUALITY.minPlays, q.minPopularity ?? QUALITY.minPopularity, exclude, needed, unwanted]
   const byTheme = db.prepare(`
-    SELECT p.* FROM puzzle_themes t JOIN puzzles p ON p.id = t.puzzle_id
-    WHERE t.theme = ? AND t.rating BETWEEN ? AND ? AND p.plays >= ? AND p.popularity >= ?
-    ORDER BY t.rating LIMIT 40`)
+    SELECT p.* FROM (SELECT puzzle_id FROM puzzle_themes WHERE theme = ? AND rating BETWEEN ? AND ? ORDER BY rating LIMIT ${MAX_LOOK}) t
+    JOIN puzzles p ON p.id = t.puzzle_id WHERE ${more} LIMIT 40`)
   const anyTheme = db.prepare(`
-    SELECT * FROM puzzles WHERE rating BETWEEN ? AND ? AND plays >= ? AND popularity >= ?
-    ORDER BY rating LIMIT 40`)
+    SELECT p.* FROM (SELECT * FROM puzzles WHERE rating BETWEEN ? AND ? ORDER BY rating LIMIT ${MAX_LOOK}) p WHERE ${more} LIMIT 40`)
   for (let attempt = 0; attempt < 6; attempt++) {
     const theme = themes[Math.floor(random() * themes.length)]
     const from = Math.round(q.minRating + random() * Math.max(0, q.maxRating - q.minRating))
-    // Second try onwards: from the bottom of the range, in case the top was thin.
-    const start = attempt < 3 ? from : q.minRating
+    // The last try is from the bottom of the range, in case the top was thin.
+    const start = attempt < 5 ? from : q.minRating
     const rows = theme
-      ? byTheme.all(theme, start, q.maxRating, QUALITY.minPlays, QUALITY.minPopularity)
-      : anyTheme.all(start, q.maxRating, QUALITY.minPlays, QUALITY.minPopularity)
-    const fresh = rows.filter((r) => !exclude.has(String(r.id)))
-    if (fresh.length) return toPuzzle(fresh[Math.floor(random() * fresh.length)])
+      ? byTheme.all(theme, start, q.maxRating, ...rest)
+      : anyTheme.all(start, q.maxRating, ...rest)
+    if (rows.length) return toPuzzle(rows[Math.floor(random() * rows.length)])
   }
   return null
 }

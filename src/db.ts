@@ -259,6 +259,14 @@ CREATE TABLE IF NOT EXISTS job_positions (
   PRIMARY KEY (job_id, idx)
 );
 
+-- The games of an analysis job given as a list, in the order given.
+CREATE TABLE IF NOT EXISTS job_games (
+  job_id   INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+  idx      INTEGER NOT NULL,
+  game_id  TEXT NOT NULL,
+  PRIMARY KEY (job_id, idx)
+);
+
 -- Lichess allows one request at a time, and the server and worker are separate processes.
 CREATE TABLE IF NOT EXISTS request_gate (
   name        TEXT PRIMARY KEY,

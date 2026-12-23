@@ -38,6 +38,8 @@ export interface SearchRequest {
   moves: string[]
   nodes: number
   multipv: number
+  /** Only consider these moves, in UCI. */
+  only?: string[]
 }
 
 export interface EngineOptions {
@@ -147,7 +149,7 @@ export class UciEngine {
     this.send(`position ${start}${request.moves.length ? ` moves ${request.moves.join(' ')}` : ''}`)
 
     const started = Date.now()
-    const output = await this.command(`go nodes ${request.nodes}`, (line) => line.startsWith('bestmove'))
+    const output = await this.command(`go nodes ${request.nodes}${request.only?.length ? ` searchmoves ${request.only.join(' ')}` : ''}`, (line) => line.startsWith('bestmove'))
     return parseSearch(output, Date.now() - started)
   }
 

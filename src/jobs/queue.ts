@@ -22,11 +22,28 @@ export interface JobParams {
   limit?: number
   full?: boolean
   since?: string
+  until?: string
+  /** Download only the player's profile and stats. */
+  profile_only?: boolean
+  /** Club or country: members to pass over, and whether to take only those downloaded already, or only the others. */
+  offset?: number
+  downloaded?: boolean
   /** Batch evaluation: how many positions, and a checksum of them so the same batch is queued once. */
   positions?: number
   checksum?: string
   /** Nodes per search, when deeper than usual. */
   nodes?: number
+  /** Analysis: only these positions of each game, in half-moves played. */
+  from_ply?: number
+  to_ply?: number
+  /** Analysis: `stockfish` to search every position ourselves, even where Lichess has an evaluation. */
+  source?: 'stockfish'
+  /** Analysis: false to leave endgames out of the tablebase. */
+  tablebase?: boolean
+  /** Analysis of a player's or an event's games: the other filters given, as they were given. */
+  filters?: Record<string, string>
+  /** Analysis of a list of games: how many. `checksum` tells lists apart, and job_games has them. */
+  games?: number
 }
 
 export interface Job {
@@ -85,10 +102,11 @@ export function getJob(db: Db, id: number): Job | null {
 }
 
 /** Newest first. */
-export function listJobs(db: Db, filter: { username?: string; status?: string; limit: number }): Job[] {
+export function listJobs(db: Db, filter: { username?: string; status?: string[]; kind?: string; before?: number; limit: number }): Job[] {
   return db.prepare(`
-    SELECT * FROM jobs WHERE (?1 IS NULL OR username = ?1) AND (?2 IS NULL OR status = ?2) ORDER BY id DESC LIMIT ?3`)
-    .all(filter.username ?? null, filter.status ?? null, filter.limit).map(toJob)
+    SELECT * FROM jobs WHERE (?1 IS NULL OR username = ?1) AND (?2 IS NULL OR status IN (SELECT value FROM json_each(?2)))
+    AND (?3 IS NULL OR kind = ?3) AND (?4 IS NULL OR id < ?4) ORDER BY id DESC LIMIT ?5`)
+    .all(filter.username ?? null, filter.status ? JSON.stringify(filter.status) : null, filter.kind ?? null, filter.before ?? null, filter.limit).map(toJob)
 }
 
 /** Take the oldest queued job of these kinds. One statement, so two workers can't take the same one. */

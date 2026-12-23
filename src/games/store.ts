@@ -21,12 +21,12 @@ export type ResultCode =
 
 export type Outcome = 'win' | 'loss' | 'draw' | 'aborted'
 
-const DRAWS: ReadonlySet<string> = new Set(['agreed', 'repetition', 'stalemate', 'insufficient', '50move', 'timevsinsufficient'])
+export const DRAW_RESULTS: ReadonlySet<string> = new Set(['agreed', 'repetition', 'stalemate', 'insufficient', '50move', 'timevsinsufficient'])
 
 export function outcomeOf(result: string): Outcome {
   if (result === 'win') return 'win'
   if (result === 'aborted') return 'aborted'
-  if (DRAWS.has(result)) return 'draw'
+  if (DRAW_RESULTS.has(result)) return 'draw'
   return 'loss'
 }
 

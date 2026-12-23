@@ -2,7 +2,7 @@
 
 An event with its standings or teams.
 
-Only for events you have [downloaded](./sync). Standings and teams are as Chess.com gave them at the last download.
+Only for events you have [downloaded](./sync). Standings and teams are as Chess.com gave them at the last download. The lists can be long: `include` chooses which to send.
 
 <Endpoint id="events/event" />
 

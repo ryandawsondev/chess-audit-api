@@ -1,8 +1,8 @@
 # Export games
 
-Many games as one PGN or CSV file.
+Many games as one PGN, CSV or NDJSON file.
 
-Every game that matches, oldest first, in one file. Takes the same filters as the [list of games](./list). PGN is each game as the site sent it, clock comments included. CSV has one row per game.
+Every game that matches, in one file, oldest first unless `order=newest`. Takes the same filters as the [list of games](./list). PGN is each game as the site sent it, clock comments included. CSV has one row per game, with the `columns` you name. NDJSON has one game per line, just as in the [list of games](./list), and takes the same `include`, so it can carry moves, phases and openings for every game in one request.
 
 <Endpoint id="games/export" />
 

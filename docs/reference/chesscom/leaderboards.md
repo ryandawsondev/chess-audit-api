@@ -2,7 +2,7 @@
 
 The top 50 on each Chess.com leaderboard.
 
-The top 50 on each board, as Chess.com ranks them.
+The top 50 on each board, as Chess.com ranks them. With `country`, the ones from there among those 50.
 
 <Endpoint id="chesscom/leaderboards" />
 

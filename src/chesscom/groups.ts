@@ -34,10 +34,15 @@ export interface GroupInfo {
 export interface GroupSyncOptions {
   /** Clubs: how recently a member must have been active. */
   members?: 'weekly' | 'monthly' | 'all'
-  /** Members to download, most active first. */
+  /** Members to download, most active first. 0 only reads the list. */
   limit?: number
+  /** Members to pass over first. */
+  offset?: number
+  /** Only members who are, or are not, downloaded already. */
+  downloaded?: boolean
   /** Passed on to each player's download. */
   since?: string
+  until?: string
 }
 
 export interface GroupSyncSummary {
@@ -80,7 +85,10 @@ export async function syncGroup(db: Db, client: PubApiClient, type: GroupType, i
   }
 
   const wanted = options.members === 'weekly' ? 1 : options.members === 'monthly' ? 2 : 3
-  const chosen = members.filter((m) => !m.activity || ACTIVITY_ORDER.indexOf(m.activity) < wanted).slice(0, options.limit ?? 100)
+  const known = new Set(options.downloaded === undefined ? [] : db.prepare("SELECT username FROM players WHERE site = 'chesscom' AND synced_at IS NOT NULL").all().map((r) => String(r.username)))
+  const offset = options.offset ?? 0
+  const chosen = members.filter((m) => !m.activity || ACTIVITY_ORDER.indexOf(m.activity) < wanted)
+    .filter((m) => options.downloaded === undefined || known.has(m.username) === options.downloaded).slice(offset, offset + (options.limit ?? 100))
   db.prepare(`
     INSERT INTO player_groups (type, id, name, info_json, members_json, synced_at) VALUES (?, ?, ?, ?, ?, ?)
     ON CONFLICT (type, id) DO UPDATE SET name = excluded.name, info_json = excluded.info_json, members_json = excluded.members_json, synced_at = excluded.synced_at`)
@@ -88,7 +96,7 @@ export async function syncGroup(db: Db, client: PubApiClient, type: GroupType, i
 
   const summary: GroupSyncSummary = { members: members.length, players_queued: 0, players_already_queued: 0 }
   for (const m of chosen) {
-    const { created } = enqueue(db, 'sync', { site: 'chesscom', username: m.username, since: options.since })
+    const { created } = enqueue(db, 'sync', { site: 'chesscom', username: m.username, since: options.since, until: options.until })
     if (created) summary.players_queued++
     else summary.players_already_queued++
   }

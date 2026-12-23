@@ -138,6 +138,11 @@ export interface GameSummary {
   /** The site's name for the opening. */
   opening?: { eco?: string; name?: string; url?: string }
   termination?: string
+  /** Only if the game didn't start from the normal position. */
+  initial_fen?: string
+  /** The event the game belongs to. */
+  tournament?: string
+  match?: string
   /** Number of half-moves. */
   plies: number
   analysed: boolean
@@ -147,6 +152,14 @@ export interface GameSummary {
   updated_at?: number
   /** With the `fen` filter: the half-move at which the game first reached the position. */
   reached_at_ply?: number
+  /** With `include=lichess_opening`: its name on the Lichess list, by `opening_rule`. Missing if it reached no named line. */
+  lichess_opening?: ReachedOpening
+  /** With `include=phases`: the ply where each starts. */
+  phases?: { middlegame?: number; endgame?: number }
+  /** With `include=moves` or `fens`: up to `to_ply` half-moves. */
+  moves?: GameMove[]
+  /** With `include=pgn`. */
+  pgn?: string
 }
 
 export interface GameMove {
@@ -157,14 +170,12 @@ export interface GameMove {
   /** Time left after the move. Live games only. */
   clock_ms?: number
   spent_ms?: number
+  /** With `include=fens`: the position after the move. Standard games only. */
+  fen?: string
 }
 
 export interface Game extends GameSummary {
-  /** Only if the game didn't start from the normal position. */
-  initial_fen?: string
   final_fen: string
-  tournament?: string
-  match?: string
   moves: GameMove[]
 }
 
@@ -193,14 +204,20 @@ export interface Results {
   losses: number
 }
 
-export interface PlayerMoves extends Results {
+/** With `at_ply`: the games evaluated after that many half-moves, and the player's average win chance there, 0 to 100. */
+export interface EvaluatedAt {
+  evaluated?: number
+  mean_win_chance?: number
+}
+
+export interface PlayerMoves extends Results, EvaluatedAt {
   fen: string
   side_to_move: Colour
   by: 'player' | 'opponent'
   /** Games that ended in this position. */
   ended_here: number
   /** Most played first. Results are always the downloaded player's. */
-  moves: (Results & { uci: string; san: string; last_played: number })[]
+  moves: (Results & EvaluatedAt & { uci: string; san: string; last_played: number; /** Average time taken over the move, in games with clock times. */ mean_ms?: number })[]
 }
 
 // ---------- A player's games, counted ----------
@@ -208,6 +225,8 @@ export interface PlayerMoves extends Results {
 export interface TreeMove extends Results {
   uci: string
   san: string
+  /** With `win_chance=true`: White's win chance after the move, 0 to 100. Missing if the position hasn't been evaluated. */
+  white_win_chance?: number
   /** The moves played next, most played first. */
   moves: TreeMove[]
 }
@@ -230,9 +249,12 @@ export interface TimeSpread {
 }
 
 export interface ClockSide extends TimeSpread {
-  by_phase: Record<Phase, TimeSpread>
-  /** By the share of the starting time left before the move, such as 0-10 for under 10%. */
-  by_time_left: (TimeSpread & { from_percent: number; to_percent: number })[]
+  /** With `include=phase`. */
+  by_phase?: Record<Phase, TimeSpread>
+  /** With `include=time_left`: by the share of the starting time left before the move, such as 0-10 for under 10%. */
+  by_time_left?: (TimeSpread & { from_percent: number; to_percent: number })[]
+  /** With `include=ply`: by the half-moves played before the move, from 0. */
+  by_ply?: (TimeSpread & { ply: number })[]
 }
 
 /** Time spent on moves in a player's live games with clock times, for them and their opponents. */
@@ -242,24 +264,59 @@ export interface ClockStats {
   opponent: ClockSide
 }
 
+export interface OpeningResults extends Results, EvaluatedAt {
+  name: string
+  /** With `by=name`. */
+  eco?: string
+  /** Where the opening's shortest named line ends. */
+  fen: string
+}
+
+/** A player's standard games by the Lichess opening they went into. */
+export interface PlayerOpenings extends Results {
+  by: 'name' | 'family'
+  /** Games that reached no named line. They are in the totals but in no opening. */
+  unnamed: number
+  /** Most games first. */
+  openings: OpeningResults[]
+}
+
+export type ResultGroup = 'ending' | 'previous' | 'colour' | 'time_class' | 'time_control' | 'rules' | 'rated' | 'opponent_rating'
+  | 'hour' | 'weekday' | 'date' | 'month' | 'year'
+
+/** A player's results in groups. Aborted games are left out. */
+export interface PlayerResults extends Results {
+  by: ResultGroup[]
+  /**
+   * `keys` has the group by each thing asked for, and `key` is the same joined with commas. For `ending` it is the
+   * result code of the side that didn't win; for `previous`, `first` in a session, or what the games just before it
+   * were, such as `loss_2` after exactly two losses in a row; for `opponent_rating`, the bottom of the band.
+   */
+  groups: (Results & EvaluatedAt & { key: string; keys: Partial<Record<ResultGroup, string>> })[]
+}
+
 /** Moves counted by how much they lost against the best line. */
 export interface LossSpread {
   moves: number
+  /** With `unit=cp`. */
   mean_cp?: number
+  /** With `unit=win_chance`. */
+  mean_win_chance?: number
   /** One count per bucket of `edges`. */
   counts: number[]
 }
 
 export interface LossSide extends LossSpread {
-  /** By phase, time class or nothing, as `by` asked. */
+  /** Keyed by what `by` asked for, such as the phase. */
   groups: Record<string, LossSpread>
 }
 
-/** How much each move of a player's analysed games lost, in centipawns, for them and their opponents. */
+/** How much each move of a player's analysed games lost, in centipawns or win chance, for them and their opponents. */
 export interface ScoreLoss {
+  unit: 'cp' | 'win_chance'
   /** Bucket edges: bucket i counts losses from edges[i] up to the next edge, and the last one everything above. */
   edges: number[]
-  by: 'phase' | 'time_class' | 'none'
+  by: 'phase' | 'time_class' | 'time_control' | 'colour' | 'result' | 'ply' | 'none'
   games: number
   /** Moves with no score to compare. */
   unscored: number
@@ -572,7 +629,7 @@ export interface AnalysedPosition extends PositionEvaluation {
   legal_moves: number
   material: Material
   /** The move played from here, and its score when known. Missing in the last position. */
-  move?: { san: string; uci: string; score?: MoveScore }
+  move?: { san: string; uci: string; score?: MoveScore; /** With `include=clock`: time left after the move, and spent on it. */ clock_ms?: number; spent_ms?: number }
   /** The game is still on a named Lichess opening line. */
   in_book: boolean
   /** With 7 or fewer pieces, if Lichess has answered: the result here and after every legal move. */
@@ -583,17 +640,21 @@ export interface GameAnalysis {
   '@id': string
   /** The game this belongs to. */
   game: string
-  analysed_at: number
+  /** Missing if the game hasn't been analysed as a whole, which only `partial=true` shows. */
+  analysed_at?: number
   /** False if a move couldn't be read, so the positions stop early. */
   complete: boolean
-  /** The last named Lichess opening the game reached. */
-  opening?: Opening
+  /** The Lichess opening, named by `opening_rule`. */
+  opening?: ReachedOpening
   /**
    * Where each phase starts, as a ply, divided the way Lichess does: the middlegame at the first position with
    * 10 or fewer pieces (kings and pawns not counted), a sparse back rank, or the armies in contact; the endgame
    * at the first with 6 or fewer. Missing if the game never got there. A game can go from opening to endgame.
    */
   phases: { middlegame?: number; endgame?: number }
+  /** With `include=win_chances`: White's win chance at each of `positions`, by its preferred evaluation. Null where there is none. */
+  win_chances?: (number | null)[]
+  /** From `from_ply` to `to_ply`. Their `evaluations` are empty if `include` leaves them out. */
   positions: AnalysedPosition[]
 }
 
@@ -610,13 +671,13 @@ export interface MoveEvaluation {
   evaluations: Evaluation[]
 }
 
-/** The best moves in a position, best first. Fewer than three if there are fewer legal moves. */
+/** The best moves in a position, best first. Fewer than `limit` if there are fewer legal moves. */
 export interface TopMoves {
   fen: string
   side_to_move: 'white' | 'black'
   /** Where every score comes from: Lichess's evaluations of the positions after the moves, or our own search. Never mixed. */
   source: 'lichess' | 'stockfish'
-  moves: { san: string; uci: string; /** Centipawns, for the side to move. */ cp?: number; /** Moves to mate, negative if the side to move gets mated. */ mate?: number; depth: number }[]
+  moves: { san: string; uci: string; /** Centipawns, for the side to move. */ cp?: number; /** Moves to mate, negative if the side to move gets mated. */ mate?: number; /** With `win_chance=true`: 0 to 100. */ win_chance?: number; depth: number }[]
 }
 
 export interface BatchEvaluations {
@@ -633,7 +694,7 @@ export interface HumanMoves {
   opponent_rating: number
   /** Maia-2's expected score for the side to move, from 0 to 1. */
   expected_score: number
-  /** Every legal move, most likely first. Probabilities add up to about 1. */
+  /** Every legal move, or the `top` most likely, most likely first. All of them add up to about 1. */
   moves: { uci: string; san: string; probability: number }[]
 }
 
@@ -643,7 +704,7 @@ export interface GameHumanMoves {
   model: string
   /** The ratings asked about: the game's, unless others were given. */
   ratings: { white: number; black: number }
-  /** Every position with a move played from it. */
+  /** Every position with a move played from it, of those asked for. */
   positions: {
     ply: number
     side_to_move: Colour
@@ -661,13 +722,14 @@ export interface GameHumanMoves {
 /** What Lichess players of the mover's rating band played in each position of a game. */
 export interface GameExplorer {
   game: string
-  /** Lichess speeds counted. */
+  database: 'masters' | 'lichess'
+  /** Lichess speeds counted. Empty for masters. */
   speeds: string[]
-  /** Positions from the start, until the explorer has no games or `plies` is reached. */
+  /** Positions from `from_ply`, until the explorer has no games or `plies` is reached. */
   positions: {
     ply: number
     side_to_move: Colour
-    /** Lichess rating bands counted, such as 1600 for 1600 to 1799. */
+    /** Lichess rating bands counted, such as 1600 for 1600 to 1799. Empty for masters. */
     ratings: string[]
     /** Games from this position, by result. */
     white: number
@@ -688,6 +750,11 @@ export interface GameExplorer {
 export interface Opening {
   eco: string
   name: string
+}
+
+/** The opening a game went into, and the ply at which it reached the position with that name. */
+export interface ReachedOpening extends Opening {
+  ply: number
 }
 
 export interface PositionOpening {
@@ -795,9 +862,22 @@ export interface Job {
   params: {
     site?: Site; username?: string; game_id?: string; event_type?: EventType; event_id?: string
     group_type?: GroupType; group_id?: string; members?: 'weekly' | 'monthly' | 'all'
-    time_class?: string; limit?: number; full?: boolean; since?: string; positions?: number; checksum?: string
+    time_class?: string; limit?: number; full?: boolean; since?: string; until?: string; positions?: number; checksum?: string
+    /** Only the profile and ratings. */
+    profile_only?: boolean
+    /** Club or country: which members. */
+    offset?: number; downloaded?: boolean
     /** Nodes per search, when deeper than usual. */
     nodes?: number
+    /** Every position searched here, even where Lichess has an evaluation. */
+    source?: 'stockfish'
+    /** Analysis of part of each game. */
+    from_ply?: number; to_ply?: number
+    tablebase?: boolean
+    /** The other game filters given. */
+    filters?: Record<string, string>
+    /** Analysis of a list of games: how many. */
+    games?: number
   }
   /** While running. `stage` is downloading, preparing, searching or finishing. */
   progress?: { stage: string; done: number; total: number }

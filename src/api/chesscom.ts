@@ -71,11 +71,16 @@ async function playerEvents(ctx: AppContext, { base, args }: Parameters<Handler>
   chesscomOnly(args)
   const path = `/player/${encodeURIComponent(args.username)}`
   const missing = `Chess.com has no player called "${args.username}".`
+  const wants = new Set(args.include.split(','))
+  /** A list that wasn't asked for is left empty, without asking Chess.com for it. */
+  const read = async <T>(name: string, empty: T) => (wants.has(name) ? ask<T>(ctx, `${path}/${name}`, 10 * MINUTE, missing) : { data: empty, fetchedAt: Infinity })
+  const none = { in_progress: [], registered: [], finished: [] }
   const [clubs, tournaments, matches] = await Promise.all([
-    ask<Pub.PlayerClubs>(ctx, `${path}/clubs`, 10 * MINUTE, missing),
-    ask<Pub.PlayerTournaments>(ctx, `${path}/tournaments`, 10 * MINUTE, missing),
-    ask<Pub.PlayerMatches>(ctx, `${path}/matches`, 10 * MINUTE, missing)
+    read<Pick<Pub.PlayerClubs, 'clubs'>>('clubs', { clubs: [] }),
+    read<Pick<Pub.PlayerTournaments, keyof typeof none>>('tournaments', none),
+    read<Pick<Pub.PlayerMatches, keyof typeof none>>('matches', none)
   ])
+  const wanted = (e: { state: string }) => !args.state || args.state.split(',').includes(e.state)
   const groups = new Set(ctx.db.prepare("SELECT id FROM player_groups WHERE type = 'club'").all().map((r) => String(r.id)))
   const events = downloadedEvents(ctx)
   const tournament = (state: Api.PlayerEvents['tournaments'][number]['state']) => (t: Pub.PlayerTournaments['finished'][number] | Pub.PlayerTournaments['in_progress'][number] | Pub.PlayerTournaments['registered'][number]) => {
@@ -110,12 +115,12 @@ async function playerEvents(ctx: AppContext, { base, args }: Parameters<Handler>
       ...tournaments.data.in_progress.map(tournament('in_progress')),
       ...tournaments.data.registered.filter(live).map(tournament('registered')),
       ...tournaments.data.finished.filter(live).map(tournament('finished'))
-    ],
+    ].filter(wanted),
     matches: [
       ...matches.data.in_progress.filter(liveMatch).map(match('in_progress')),
       ...matches.data.registered.filter(liveMatch).map(match('registered')),
       ...matches.data.finished.filter(liveMatch).map(match('finished'))
-    ],
+    ].filter(wanted),
     fetched_at: secondsOf(Math.min(clubs.fetchedAt, tournaments.fetchedAt, matches.fetchedAt))
   }
 }
@@ -123,13 +128,15 @@ async function playerEvents(ctx: AppContext, { base, args }: Parameters<Handler>
 async function titled(ctx: AppContext, { base, args }: Parameters<Handler>[1]): Promise<Api.TitledPlayers> {
   const { data, fetchedAt } = await ask<Pub.TitledPlayers>(ctx, `/titled/${args.title}`, 60 * MINUTE, `Chess.com has no title "${args.title}".`)
   const ref = playerRefs(ctx, base, data.players)
-  return { title: args.title, players: data.players.map(ref), fetched_at: secondsOf(fetchedAt) }
+  const players = data.players.map(ref).filter((p) => !args.downloaded || (p.player !== undefined) === (args.downloaded === 'true'))
+  return { title: args.title, players, fetched_at: secondsOf(fetchedAt) }
 }
 
 async function leaderboards(ctx: AppContext, { base, args }: Parameters<Handler>[1]): Promise<Api.Leaderboards> {
   const { data, fetchedAt } = await ask<Pub.Leaderboards>(ctx, '/leaderboards', 60 * MINUTE, 'Chess.com has no leaderboards.')
   const wanted: readonly string[] = args.boards?.split(',') ?? LEADERBOARDS
-  const boards = Object.entries(data).filter(([name, list]) => Array.isArray(list) && wanted.includes(name)) as [string, Pub.LeaderboardEntry[]][]
+  const boards = (Object.entries(data).filter(([name, list]) => Array.isArray(list) && wanted.includes(name)) as [string, Pub.LeaderboardEntry[]][])
+    .map(([name, list]) => [name, list.filter((e) => !args.country || (e.country && lastPart(e.country).toUpperCase() === args.country)).slice(0, Number(args.limit))] as const)
   const ref = playerRefs(ctx, base, boards.flatMap(([, list]) => list.map((e) => e.username)))
   return {
     leaderboards: Object.fromEntries(boards.map(([name, list]) => [name, list.map((e): Api.LeaderboardEntry => ({
@@ -147,7 +154,8 @@ async function streamers(ctx: AppContext, { base, args }: Parameters<Handler>[1]
     const platforms = (s.platforms ?? []).map((p) => ({ type: p.type, channel_url: p.channel_url, is_live: p.is_live, stream_url: some(p.stream_url) }))
     return { ...ref(s.username), url: s.url, avatar: some(s.avatar), is_live: Boolean(s.is_live) || platforms.some((p) => p.is_live), platforms }
   })
-  return { streamers: args.live ? list.filter((s) => s.is_live === (args.live === 'true')) : list, fetched_at: secondsOf(fetchedAt) }
+  const shown = list.filter((s) => (!args.live || s.is_live === (args.live === 'true')) && (!args.platform || s.platforms.some((p) => p.type.toLowerCase() === args.platform)))
+  return { streamers: shown, fetched_at: secondsOf(fetchedAt) }
 }
 
 /** A Chess.com puzzle's solution, from its PGN, in UCI and SAN. */

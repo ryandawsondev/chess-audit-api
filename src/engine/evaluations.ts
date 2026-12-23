@@ -12,7 +12,7 @@ import type { SearchResult } from './uci.ts'
 export const NODES = 50_000
 /** Moves ranked per search. */
 export const MULTIPV = 2
-/** Moves ranked when a position's top moves are asked for. */
+/** Moves ranked when a position's top moves are asked for, unless another number is. */
 export const TOP_MOVES = 3
 
 export interface Line {
@@ -69,8 +69,13 @@ export function stockfishEvaluations(db: Db, fenKey: string): Evaluation[] {
   return usual ? [...deep, usual] : deep
 }
 
+/** Whose evaluations to use. */
+export type EvaluationSource = 'any' | Evaluation['source']
+
 /** Preferred first: Lichess's searches are usually far deeper than ours, and our deeper ones come before the usual one. */
-export function evaluationsOf(db: Db, lichess: Db | null, fenKey: string): Evaluation[] {
+export function evaluationsOf(db: Db, lichess: Db | null, fenKey: string, source: EvaluationSource = 'any'): Evaluation[] {
+  if (source === 'lichess') return lichessEvaluations(lichess, fenKey)
+  if (source === 'stockfish') return stockfishEvaluations(db, fenKey)
   return [...lichessEvaluations(lichess, fenKey), ...stockfishEvaluations(db, fenKey)]
 }
 
@@ -146,13 +151,14 @@ const worth = (m: { cp: number | null; mate: number | null }) => (m.mate === nul
  * The best few moves. Our own search picks them, with any Lichess ranked. Each is scored by
  * Lichess's evaluation of the position after it, far deeper than ours, but only if all of them have
  * one: otherwise every score is our search's, so that moves scored in two ways are never compared.
+ * With `only`, no other move is considered. Without `lichess`, every score is our search's.
  */
-export function topMoves(lichess: Db | null, fen: string, search: SearchResult): { source: Evaluation['source']; moves: TopMove[] } {
-  const sanOf = new Map(new Chess(fen).moves({ verbose: true }).map((m) => [m.lan, m]))
+export function topMoves(lichess: Db | null, fen: string, search: SearchResult, count = TOP_MOVES, only?: string[]): { source: Evaluation['source']; moves: TopMove[] } {
+  const sanOf = new Map(new Chess(fen).moves({ verbose: true }).filter((m) => !only || only.includes(m.lan)).map((m) => [m.lan, m]))
   const lines = search.lines.filter((l) => sanOf.has(l.pv[0]))
   const candidates = new Set([...lines.map((l) => l.pv[0]), ...lichessEvaluations(lichess, keyOf(fen)).flatMap((e) => e.lines.map((l) => l.pv[0]))].filter((uci) => sanOf.has(uci)))
   const deep: TopMove[] = []
-  for (const uci of candidates) {
+  for (const uci of lichess ? candidates : []) {
     const move = sanOf.get(uci)!
     const after = new Chess(move.after)
     const over = terminalState(after)
@@ -166,5 +172,5 @@ export function topMoves(lichess: Db | null, fen: string, search: SearchResult):
   }
   const all = deep.length === candidates.size && deep.length > 0
   const moves = all ? deep : lines.map((l) => ({ uci: l.pv[0], san: sanOf.get(l.pv[0])!.san, cp: l.cp, mate: l.mate, depth: l.depth }))
-  return { source: all ? 'lichess' : 'stockfish', moves: moves.sort((a, b) => worth(b) - worth(a)).slice(0, TOP_MOVES) }
+  return { source: all ? 'lichess' : 'stockfish', moves: moves.sort((a, b) => worth(b) - worth(a)).slice(0, count) }
 }

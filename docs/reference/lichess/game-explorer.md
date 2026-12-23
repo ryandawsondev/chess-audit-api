@@ -2,7 +2,7 @@
 
 What Lichess players of each mover’s rating played in each position of a game.
 
-For each position of a standard game, from the start, the [Lichess explorer](./explorer)’s counts for players in the rating band of the player to move, at the game’s speed: how many games reached the position, which moves were played, and how often the move in this game was. It stops when the band has no games from a position, or when the move played left what the band played. One explorer request per position, kept for a week, so the first time can take a while. Needs `LICHESS_TOKEN`.
+For each position of a standard game, from the start, the [Lichess explorer](./explorer)’s counts for players in the rating band of the player to move, at the game’s speed: how many games reached the position, which moves were played, and how often the move in this game was. It stops when the band has no games from a position, or when the move played left what the band played. One explorer request per position, kept for a week, so the first time can take a while. Needs `LICHESS_TOKEN`. With `database=masters`, the counts are from the masters’ games instead, and no rating is needed.
 
 <Endpoint id="lichess/game-explorer" />
 

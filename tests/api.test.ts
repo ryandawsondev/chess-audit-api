@@ -65,8 +65,8 @@ test('errors are JSON with a useful message', () => withApi(async (get, { db }) 
     ['/player/fics/bob', 400, /one of: chesscom, lichess/],
     ['/player/chesscom/bob/games?limit=0', 400, /1 to 200/],
     ['/player/chesscom/bob/games?limt=5', 400, /Unknown parameter "limt"/],
-    ['/player/chesscom/bob/games?time_class=fast', 400, /one of: classical/],
-    ['/player/chesscom/bob/games?time_class=daily', 400, /one of: classical/],
+    ['/player/chesscom/bob/games?time_class=fast', 400, /comma separated: classical/],
+    ['/player/chesscom/bob/games?time_class=daily', 400, /comma separated: classical/],
     ['/player/chesscom/bob/games?time_control=1/86400', 400, /time_control/],
     ['/player/chesscom/%E0%A4%A/games', 400, /username/],
     ['/position/evaluation', 400, /"fen" is missing/],
@@ -133,7 +133,7 @@ test('Lichess data: evaluations, openings and game analysis need no engine where
     addGame(db, 'a', 100)
     db.prepare("UPDATE games SET analysed_at = 2000 WHERE id = 'a'").run()
     const analysis = (await get('/game/a/analysis')).body
-    assert.deepEqual(analysis.opening, { eco: 'C20', name: "King's Pawn Game" })
+    assert.deepEqual(analysis.opening, { eco: 'C20', name: "King's Pawn Game", ply: 2 })
     assert.deepEqual(analysis.positions.map((p: any) => p.in_book), [true, true, true, false, false, false, false, false])
     assert.equal(analysis.positions[7].terminal, 'checkmate')
     assert.deepEqual(analysis.positions[0].material, { white: { pawns: 8, pieces: 31 }, black: { pawns: 8, pieces: 31 } })

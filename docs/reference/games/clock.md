@@ -1,14 +1,14 @@
 # Clock use
 
-Time spent on moves, by phase and by time left, for a player and their opponents.
+Time spent on moves, by phase, time left or move number, for a player and their opponents.
 
-Every move of the player’s live games that has a clock time, for the player and, apart, for their opponents in the same games. Time spent is worked out from consecutive clock readings, as in the [game](./game).
+Every move of the player’s live games that has a clock time, for the player and, apart, for their opponents in the same games. Time spent is worked out from consecutive clock readings, as in the [game](./game). `include` chooses the breakdowns: by phase, by time left, and by ply, which gives the time taken on each move number. The move filters choose which moves count at all, such as `phases=endgame&max_clock=30`.
 
 <Endpoint id="games/clock" />
 
 ## Response
 
-For each of `player` and `opponent`: a spread of the time spent (`moves`, `mean_ms`, `median_ms`, `p10_ms`, `p90_ms`), the same by phase (divided as in the [game analysis](../analysis/game)), and by the share of the starting time left before the move: under 10%, 10 to 25%, 25 to 50%, 50 to 75% and 75% or more. The last band includes clocks above the starting time, from increments.
+For each of `player` and `opponent`: a spread of the time spent (`moves`, `mean_ms`, `median_ms`, `p10_ms`, `p90_ms`), the same by phase (divided as in the [game analysis](../analysis/game)), and by the share of the starting time left before the move, in the bands `edges` gives. The last band includes clocks above the starting time, from increments.
 
 ```json
 {

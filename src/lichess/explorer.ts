@@ -23,6 +23,8 @@ export interface ExplorerQuery {
   since?: string
   until?: string
   moves: number
+  /** Notable games to list. */
+  topGames?: number
 }
 
 interface RawGame { id: string; winner: 'white' | 'black' | null; white: { name: string; rating: number }; black: { name: string; rating: number }; year?: number; month?: string; uci?: string }
@@ -48,7 +50,7 @@ export interface ExplorerResult {
 }
 
 function url(q: ExplorerQuery): string {
-  const params = new URLSearchParams({ fen: q.fen, moves: String(q.moves), topGames: '5' })
+  const params = new URLSearchParams({ fen: q.fen, moves: String(q.moves), topGames: String(q.topGames ?? 5) })
   if (q.database === 'masters') {
     if (q.since) params.set('since', q.since.slice(0, 4))
     if (q.until) params.set('until', q.until.slice(0, 4))

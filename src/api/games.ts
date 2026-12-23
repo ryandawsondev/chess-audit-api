@@ -8,6 +8,7 @@ import { EXPLORER_RATINGS, fetchExplorer } from '../lichess/explorer.ts'
 import { LichessError } from '../lichess/http.ts'
 import { HttpError, type AppContext, type Handler } from './common.ts'
 import type { EndpointId } from './endpoints.ts'
+import { plyRange } from './facts.ts'
 import { gameRow } from './lookup.ts'
 
 type Args = Parameters<Handler>[1]
@@ -49,8 +50,10 @@ async function gameHumanMoves(ctx: AppContext, { base, args }: Args): Promise<Ap
   const ratings = { white: rating('white'), black: rating('black') }
   const speed = (args.speed ?? (['bullet', 'blitz'].includes(String(g.time_class)) ? 'blitz' : 'rapid')) as 'rapid' | 'blitz'
   const top = Number(args.top)
+  const range = plyRange(args)
   const out: Api.GameHumanMoves['positions'] = []
   for (const p of positions) {
+    if (p.ply < range.from || p.ply > range.to || (args.colour && p.sideToMove !== args.colour)) continue
     const mover = p.sideToMove
     const opponent = mover === 'white' ? 'black' : 'white'
     const reply = await askMaia(ctx, p.fen, speed, ratings[mover], ratings[opponent])
@@ -77,8 +80,12 @@ export function ratingBand(rating: number): string {
 
 async function gameExplorer(ctx: AppContext, { base, args }: Args): Promise<Api.GameExplorer> {
   const { g, positions } = standardGame(ctx, args.id)
-  const speeds = args.speeds?.split(',') ?? SPEEDS[String(g.time_class)] ?? []
+  const database = args.database as 'lichess' | 'masters'
+  // The masters' games have no speeds or rating bands to choose from.
+  const speeds = database === 'masters' ? [] : args.speeds?.split(',') ?? SPEEDS[String(g.time_class)] ?? []
+  if (args.since && args.until && args.since > args.until) throw new HttpError(400, '"since" is after "until".')
   const bands = (c: Api.Colour): string[] => {
+    if (database === 'masters') return []
     if (args.ratings) return args.ratings.split(',')
     const r = g[`${c}_rating`]
     if (r === null || r === undefined) throw new HttpError(400, `The game has no rating for ${c}. Give "ratings".`)
@@ -87,11 +94,12 @@ async function gameExplorer(ctx: AppContext, { base, args }: Args): Promise<Api.
   const top = Number(args.top)
   const out: Api.GameExplorer['positions'] = []
   let error: string | undefined
-  for (const p of positions.slice(0, Number(args.plies))) {
+  for (const p of positions.slice(Number(args.from_ply), Number(args.from_ply) + Number(args.plies))) {
+    if (args.colour && p.sideToMove !== args.colour) continue
     const ratings = bands(p.sideToMove)
     let r
     try {
-      r = await fetchExplorer(ctx.db, { fen: p.fen, database: 'lichess', moves: Math.max(top, 30), speeds, ratings }, { fetchImpl: ctx.fetchImpl })
+      r = await fetchExplorer(ctx.db, { fen: p.fen, database, moves: Math.max(top, 30), speeds, ratings, since: args.since, until: args.until }, { fetchImpl: ctx.fetchImpl })
     } catch (e) {
       if (!(e instanceof LichessError)) throw e
       if (!out.length) throw new HttpError(503, e.message)
@@ -107,7 +115,7 @@ async function gameExplorer(ctx: AppContext, { base, args }: Args): Promise<Api.
     })
     if (!played) break // the game has left what this band played
   }
-  return { game: gameLink(base, args.id), speeds, positions: out, complete: error === undefined, error }
+  return { game: gameLink(base, args.id), database, speeds, positions: out, complete: error === undefined, error }
 }
 
 export const gameHandlers = {

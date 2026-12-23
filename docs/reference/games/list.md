@@ -2,13 +2,13 @@
 
 A player’s games, newest first.
 
-Pages of up to 200 games, newest first. Follow the `next` link for the next page. Leave it out of your own code: its `cursor` keeps the place even when several games ended in the same second. With `fen`, only games that reached that position, by any move order, each with the half-move it was first reached at. To pick up only what is new since you last looked, keep the time you asked and give it as `updated_after` (games stored, changed or analysed since) or `analysed_after` next time.
+Pages of up to 200 games, newest first. Follow the `next` link for the next page. Leave it out of your own code: its `cursor` keeps the place even when several games ended in the same second. With `fen`, only games that reached that position, by any move order, each with the half-move it was first reached at. To pick up only what is new since you last looked, keep the time you asked and give it as `updated_after` (games stored, changed or analysed since) or `analysed_after` next time. `include` adds more to each game, so the opening moves of many games can be read in one request: `include=moves&to_ply=20`.
 
 <Endpoint id="games/list" />
 
 ## Response
 
-A `games` array of game summaries, and `next` unless this is the last page. A summary is a [game](./game) without `moves`, `initial_fen`, `final_fen`, `tournament` and `match`.
+A `games` array of game summaries, and `next` unless this is the last page. A summary is a [game](./game) without `final_fen`, and with `moves` only if `include` asks for them.
 
 ```json
 {

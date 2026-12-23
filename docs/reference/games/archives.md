@@ -2,7 +2,7 @@
 
 How many games are stored for each month.
 
-Months are counted from when the games ended, in UTC.
+Months are counted from when the games ended, in UTC. With filters, only the games they leave are counted.
 
 <Endpoint id="games/archives" />
 

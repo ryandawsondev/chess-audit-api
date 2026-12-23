@@ -2,7 +2,7 @@
 
 The score of one move, for the side playing it.
 
-Any legal move in any legal position. It searches what isn’t known yet: at most the position and the one after the move.
+Any legal move in any legal position. It searches what isn’t known yet: at most the position and the one after the move. With `search=false` nothing is searched, and a move with no known score is a `404`.
 
 <Endpoint id="analysis/move" />
 

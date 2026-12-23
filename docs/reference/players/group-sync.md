@@ -2,7 +2,7 @@
 
 Download the players of a Chess.com club or country.
 
-Reads the member list of a Chess.com club, or the players who give a country on their profile, then queues a [download](./sync) for each of the first `limit`, most active first. Each player gets their own job, as if you had asked for them one by one: players already being downloaded are left to their job, and players downloaded before only fetch what is new.
+Reads the member list of a Chess.com club, or the players who give a country on their profile, then queues a [download](./sync) for each of the first `limit`, most active first. Each player gets their own job, as if you had asked for them one by one: players already being downloaded are left to their job, and players downloaded before only fetch what is new. `limit=0` reads the list and downloads nobody. To go through a big club in parts, raise `offset`, or use `downloaded=false` to take the next ones not downloaded yet.
 
 <Endpoint id="players/group-sync" />
 

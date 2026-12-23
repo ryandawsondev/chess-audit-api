@@ -1,7 +1,7 @@
 /** Analyse games: find the positions nobody has evaluated yet and search them on a pool of engines. */
 import type { Db } from '../db.ts'
 import { fetchTablebase, inTablebase } from '../lichess/tablebase.ts'
-import { evaluationsOf, isCovered, MULTIPV, NODES, storeEvaluation } from './evaluations.ts'
+import { evaluationsOf, isCovered, MULTIPV, NODES, storeEvaluation, type EvaluationSource } from './evaluations.ts'
 import { Chess } from 'chess.js'
 import { fenKey, replay, STANDARD_START, terminalState, type ReplayedGame } from './replay.ts'
 import { UciEngine } from './uci.ts'
@@ -9,13 +9,17 @@ import { UciEngine } from './uci.ts'
 export interface LoadedGame extends ReplayedGame {
   /** False if a move couldn't be replayed, so the positions stop early. */
   complete: boolean
+  /** Moves in the whole game. */
+  plies: number
 }
 
-export function loadGame(db: Db, id: string): LoadedGame {
+/** A game's positions, all of them or up to the one after `toPly` half-moves. */
+export function loadGame(db: Db, id: string, toPly = Infinity): LoadedGame {
   const sans = db.prepare('SELECT san FROM moves WHERE game_id = ? ORDER BY ply').all(id).map((r) => String(r.san))
   const initial = db.prepare('SELECT initial_fen FROM games WHERE id = ?').get(id)?.initial_fen as string | null
-  const game = replay(sans, initial)
-  return { ...game, complete: game.positions.length === sans.length + 1 }
+  const wanted = sans.slice(0, toPly)
+  const game = replay(wanted, initial)
+  return { ...game, complete: game.positions.length === wanted.length + 1, plies: sans.length }
 }
 
 interface GameWork {
@@ -27,6 +31,8 @@ interface GameWork {
   keys: string[]
   /** Its positions the tablebase covers. */
   endgames: string[]
+  /** Only some of its positions were asked for, so it isn't marked analysed. */
+  partial?: boolean
 }
 
 export interface AnalyseOptions {
@@ -38,10 +44,17 @@ export interface AnalyseOptions {
   tablebase?: boolean
   /** Nodes per search. Above the usual budget, positions are searched again unless a search this deep is known. */
   nodes?: number
+  /** `stockfish`: search every position ourselves, even where Lichess has an evaluation. */
+  source?: EvaluationSource
+  /** Only the positions from here to there, in half-moves played, both included. Default: the whole game. */
+  fromPly?: number
+  toPly?: number
 }
 
 export interface AnalyseSummary {
   games_analysed: number
+  /** With a range of plies: games whose positions in it are evaluated, but which aren't analysed as a whole. */
+  games_partly_analysed?: number
   games_failed: number
   positions_searched: number
   tablebase_failed: number
@@ -65,23 +78,25 @@ export async function analyseGames(db: Db, lichess: Db | null, ids: string[], op
   const work: GameWork[] = []
   // Usual budget: any search of ours counts, as before. Deeper: only one at least this deep.
   const deep = (options.nodes ?? NODES) > NODES ? options.nodes! : 0
+  const [fromPly, toPly] = [options.fromPly ?? 0, options.toPly ?? Infinity]
+  const ranged = options.fromPly !== undefined || options.toPly !== undefined
 
   for (const [i, id] of ids.entries()) {
     if (stopped()) break
-    const game = loadGame(db, id)
+    const game = loadGame(db, id, toPly)
     const todo: GameWork['todo'] = []
     const keys: string[] = []
     const endgames: string[] = []
     for (const p of game.positions) {
-      if (p.terminal) continue
+      if (p.terminal || p.ply < fromPly) continue
       keys.push(p.fenKey)
       if (inTablebase(p.fen)) endgames.push(p.fen)
-      if (claimed.has(p.fenKey) || isCovered(evaluationsOf(db, lichess, p.fenKey), deep)) continue
+      if (claimed.has(p.fenKey) || isCovered(evaluationsOf(db, lichess, p.fenKey, options.source), deep)) continue
       claimed.add(p.fenKey) // shared by several games: searched once
       todo.push({ ply: p.ply, fenKey: p.fenKey })
     }
     work.push({
-      id, todo, keys, endgames,
+      id, todo, keys, endgames, partial: fromPly > 0 || toPly < game.plies,
       start: game.start === STANDARD_START ? 'startpos' : game.start,
       moves: game.positions.map((p) => p.moveUci).filter((m) => m !== null)
     })
@@ -93,9 +108,10 @@ export async function analyseGames(db: Db, lichess: Db | null, ids: string[], op
   let searching = true
   let failed = false
   let analysed = 0
+  let partly = 0
   let tablebaseFailed = 0
   const asked = new Set<string>()
-  const ready = (w: GameWork) => w.keys.every((k) => isCovered(evaluationsOf(db, lichess, k), deep))
+  const ready = (w: GameWork) => w.keys.every((k) => isCovered(evaluationsOf(db, lichess, k, options.source), deep))
   const finish = async () => {
     for (const w of work) {
       while (searching && !ready(w) && !stopped()) await sleep(100)
@@ -113,10 +129,13 @@ export async function analyseGames(db: Db, lichess: Db | null, ids: string[], op
         }
         if (stopped()) return
       }
-      markDone.run(Date.now(), w.id)
-      analysed++
+      if (w.partial) partly++
+      else {
+        markDone.run(Date.now(), w.id)
+        analysed++
+      }
       // Once the searching is over, what is left is finishing games.
-      if (!searching) options.onProgress?.('finishing', analysed, work.length)
+      if (!searching) options.onProgress?.('finishing', analysed + partly, work.length)
     }
   }
   const finishing = finish()
@@ -130,7 +149,10 @@ export async function analyseGames(db: Db, lichess: Db | null, ids: string[], op
     searching = false
     await finishing
   }
-  return { games_analysed: analysed, games_failed: ids.length - analysed, positions_searched: searched, tablebase_failed: tablebaseFailed }
+  return {
+    games_analysed: analysed, ...(ranged ? { games_partly_analysed: partly } : {}), games_failed: ids.length - analysed - partly,
+    positions_searched: searched, tablebase_failed: tablebaseFailed
+  }
 }
 
 export interface EvaluateSummary {
@@ -146,7 +168,7 @@ export async function evaluatePositions(db: Db, lichess: Db | null, fens: string
     const key = fenKey(fen)
     const chess = new Chess(fen)
     const deep = (options.nodes ?? NODES) > NODES ? options.nodes! : 0
-    if (seen.has(key) || terminalState(chess) || isCovered(evaluationsOf(db, lichess, key), deep)) continue
+    if (seen.has(key) || terminalState(chess) || isCovered(evaluationsOf(db, lichess, key, options.source), deep)) continue
     seen.add(key)
     work.push({ id: key, start: fen, moves: [], todo: [{ ply: 0, fenKey: key }], keys: [key], endgames: [] })
   }

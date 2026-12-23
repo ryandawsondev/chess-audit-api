@@ -2,7 +2,7 @@
 
 The moves played from a position in a player’s games, and after them.
 
-Like [moves from a position](./moves), several moves deep: every move played from the position in the player’s games, the moves played after each, and so on to `depth` half-moves. Both sides’ moves are in the tree, and every count is the player’s result. A game that passes through the position twice counts from the first time. Use `colour` to see the player’s white and black games apart.
+Like [moves from a position](./moves), several moves deep: every move played from the position in the player’s games, the moves played after each, and so on to `depth` half-moves. Both sides’ moves are in the tree, and every count is the player’s result. A game that passes through the position twice counts from the first time. Use `colour` to see the player’s white and black games apart. `last` is the player’s latest games, whether or not they reached the position. `top` keeps only the most played moves in each position, and `win_chance=true` adds White’s [win chance](/guide/evaluations#win-chance) after each move, where the position has been evaluated.
 
 <Endpoint id="games/tree" />
 

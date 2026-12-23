@@ -2,7 +2,7 @@
 
 Who a player has played, and how it went.
 
-Everyone the player has played in the stored games, with the player’s results against them. `player` links to the opponent if they are downloaded too.
+Everyone the player has played in the stored games, with the player’s results against them. `player` links to the opponent if they are downloaded too. `order` puts the most played, the most recent or the highest rated first.
 
 <Endpoint id="games/opponents" />
 

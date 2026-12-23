@@ -180,11 +180,11 @@ async function sendChunks(req: IncomingMessage, res: ServerResponse, body: ByteS
   res.writeHead(200, { 'Cache-Control': 'no-cache', ...body.headers })
   if (req.method === 'HEAD') return void res.end()
   let closed = false
-  res.on('close', () => { closed = true })
+  const gone = new Promise<void>((resolve) => res.on('close', () => { closed = true; resolve() }))
   try {
     for await (const chunk of body.chunks()) {
       if (closed) break
-      if (!res.write(chunk)) await once(res, 'drain')
+      if (!res.write(chunk) && !closed) await Promise.race([once(res, 'drain'), gone]) // a client that leaves never drains
     }
   } catch (error) {
     console.error(error)
