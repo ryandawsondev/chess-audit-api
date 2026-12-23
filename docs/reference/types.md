@@ -22,6 +22,7 @@ Types for every response. The server is type checked against this file, so they 
 | [Clock use](./games/clock) | `ClockStats` |
 | [Opponents](./games/opponents) | `OpponentList` |
 | [Head to head](./games/head-to-head) | `HeadToHead` |
+| [Top moves](./analysis/top-moves) | `TopMoves` |
 | [Score loss](./analysis/score-loss) | `ScoreLoss` |
 | [Puzzles from a player’s games](./lichess/player-puzzles) | `PlayerPuzzles` |
 | [Game](./games/game) | `Game` |

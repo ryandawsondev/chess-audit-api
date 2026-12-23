@@ -8,9 +8,10 @@ import { endpoints } from '../src/api/endpoints.ts'
 import { buildOpenApi } from '../src/api/openapi.ts'
 import { PubApiClient } from '../src/chesscom/client.ts'
 import { VERSION } from '../src/config.ts'
-import { moveScore, type Evaluation } from '../src/engine/evaluations.ts'
+import { moveScore, topMoves, type Evaluation } from '../src/engine/evaluations.ts'
+import type { SearchResult } from '../src/engine/uci.ts'
 import { Maia } from '../src/engine/maia.ts'
-import { fenKey, STANDARD_START } from '../src/engine/replay.ts'
+import { fenKey, replay, STANDARD_START } from '../src/engine/replay.ts'
 import { lichessResults, normalizeLichessGame, type LichessGame } from '../src/lichess/games.ts'
 import { claimNext, enqueue, finishJob } from '../src/jobs/queue.ts'
 import { runJob, type JobContext } from '../src/jobs/run.ts'
@@ -299,4 +300,24 @@ test('keys: required when set, read-only keys can’t change things, and limits 
     assert.equal(second.status, 429)
     assert.ok(Number(second.headers.get('retry-after')) > 3000)
   }, {}, { limits: { requests: 0, searches: 0, jobs: 1 } })
+})
+
+test('top moves: Lichess scores only when it has one for every move, else all from our search', async () => {
+  const lichess = createLichessDb(':memory:')
+  const insert = lichess.prepare('INSERT INTO evals (key, depth, knodes, cp, mate, pv) VALUES (?, 40, 9000, ?, ?, ?)')
+  insert.setReadBigInts(true)
+  const know = (moves: string[], cp: number | null, mate: number | null = null) => insert.run(evalKey(replay(moves, null).positions.at(-1)!.fenKey), cp, mate, Buffer.from(Uint16Array.of(packMove('a7a6')).buffer))
+  const line = (uci: string, cp: number) => ({ multipv: 1, depth: 14, cp, mate: null, wdl: null, pv: [uci] })
+  const search = { depth: 14, timeMs: 1, lines: [line('g1f3', 30), line('d2d4', 28), line('e2e4', 25)] } as unknown as SearchResult
+  know(['Nf3'], -20)
+  know(['d4'], -31)
+  const before = topMoves(lichess, STANDARD_START, search)
+  assert.deepEqual([before.source, before.moves.map((m) => [m.san, m.cp])], ['stockfish', [['Nf3', 30], ['d4', 28], ['e4', 25]]])
+  know(['e4'], -35)
+  const after = topMoves(lichess, STANDARD_START, search)
+  assert.deepEqual([after.source, after.moves.map((m) => [m.san, m.cp, m.depth])], ['lichess', [['e4', 35, 40], ['d4', 31, 40], ['Nf3', 20, 40]]])
+  // Mate now beats mate later, and both beat any score.
+  const mating = topMoves(null, '6k1/5ppp/8/8/8/8/8/K3R3 w - - 0 1', { ...search, lines: [line('e1e7', 900), { ...line('e1e8', 0), cp: null, mate: 1 }] } as unknown as SearchResult)
+  assert.deepEqual(mating.moves.map((m) => m.san), ['Re8#', 'Re7'])
+  lichess.close()
 })

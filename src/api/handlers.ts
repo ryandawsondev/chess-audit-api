@@ -7,7 +7,7 @@ import type { GroupInfo, GroupSyncOptions, GroupType, Member } from '../chesscom
 import { transaction, type Db } from '../db.ts'
 import { loadGame } from '../engine/analyse.ts'
 import { divide, phaseAt } from '../engine/divider.ts'
-import { evaluationsOf, isCovered, lichessEvaluations, moveScore, NODES, stockfishEvaluations } from '../engine/evaluations.ts'
+import { evaluationsOf, isCovered, lichessEvaluations, moveScore, NODES, stockfishEvaluations, topMoves } from '../engine/evaluations.ts'
 import { MaiaError } from '../engine/maia.ts'
 import { fenKey, positionKey, STANDARD_START, terminalState } from '../engine/replay.ts'
 import { deletePlayer, outcomeOf, type Site } from '../games/store.ts'
@@ -399,6 +399,20 @@ async function evaluateMove(ctx: AppContext, { args }: Request): Promise<Api.Mov
   return { fen, move: { san: move.san, uci: move.lan }, score: scored(score!, wantsWin(args)), evaluations: here.map(evaluation(fen, wantsWin(args))) }
 }
 
+async function bestMoves(ctx: AppContext, { args }: Request): Promise<Api.TopMoves> {
+  const { fen, chess } = readPosition(args.fen)
+  if (terminalState(chess)) throw new HttpError(400, 'The game is over in this position.')
+  if (!ctx.evaluator) throw new HttpError(503, 'Stockfish is not installed. Run `npm run install-stockfish` and restart.')
+  let found
+  try {
+    found = await ctx.evaluator.rank(fen)
+  } catch {
+    throw new HttpError(500, 'Stockfish could not evaluate this position.')
+  }
+  const { source, moves } = topMoves(ctx.lichess, fen, found)
+  return { fen, side_to_move: side(chess), source, moves: moves.map((m) => ({ ...m, cp: opt(m.cp), mate: opt(m.mate) })) }
+}
+
 /** A job's node budget: left out at the usual one, so the same work is still recognised as the same. */
 const deeper = (args: Record<string, string>) => (Number(args.nodes) > NODES ? Number(args.nodes) : undefined)
 
@@ -770,6 +784,7 @@ export const handlers: Record<EndpointId, Handler> = {
   'analysis/player-analyses': playerAnalyses,
   'analysis/position': evaluatePosition,
   'analysis/move': evaluateMove,
+  'analysis/top-moves': bestMoves,
   'analysis/start-batch': startBatch,
   'analysis/batch': batchResults,
   'analysis/human-moves': humanMoves,

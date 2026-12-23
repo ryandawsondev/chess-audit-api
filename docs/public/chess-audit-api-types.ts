@@ -610,6 +610,15 @@ export interface MoveEvaluation {
   evaluations: Evaluation[]
 }
 
+/** The best moves in a position, best first. Fewer than three if there are fewer legal moves. */
+export interface TopMoves {
+  fen: string
+  side_to_move: 'white' | 'black'
+  /** Where every score comes from: Lichess's evaluations of the positions after the moves, or our own search. Never mixed. */
+  source: 'lichess' | 'stockfish'
+  moves: { san: string; uci: string; /** Centipawns, for the side to move. */ cp?: number; /** Moves to mate, negative if the side to move gets mated. */ mate?: number; depth: number }[]
+}
+
 export interface BatchEvaluations {
   job: string
   /** In the order sent. Positions not searched yet have no evaluations. */

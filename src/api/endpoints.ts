@@ -221,6 +221,7 @@ const list = [
     nodes,
     winChance
   ], format: 'JSON', response: 'MoveEvaluation', searches: true },
+  { id: 'analysis/top-moves', group: 'analysis', title: 'Top moves', summary: 'The three best moves in a position', method: 'GET', path: '/position/top-moves', params: [], query: [fen(ITALIAN)], format: 'JSON', response: 'TopMoves', searches: true },
   { id: 'analysis/start-batch', group: 'analysis', title: 'Evaluate many positions', summary: 'Evaluate a list of positions as a job', method: 'POST', path: '/positions/evaluation', params: [], query: [nodes], body: {
     description: `One FEN per line, up to ${MAX_BATCH}`,
     example: `${START}\n${ITALIAN}`,

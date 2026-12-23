@@ -92,6 +92,8 @@ export class ChessApiClient {
   analysis = (id: string) => this.request<Api.GameAnalysis>('GET', `/game/${encodeURIComponent(id)}/analysis`)
   evaluate = (fen: string, source?: 'any' | 'lichess' | 'stockfish') => this.request<Api.PositionEvaluation>('GET', '/position/evaluation', { fen, source })
   evaluateMove = (fen: string, move: string) => this.request<Api.MoveEvaluation>('GET', '/position/move', { fen, move })
+  /** The three best moves. */
+  topMoves = (fen: string) => this.request<Api.TopMoves>('GET', '/position/top-moves', { fen })
   evaluateMany = (fens: string[]) => this.request<Api.Job>('POST', '/positions/evaluation', {}, fens.join('\n'))
   batchResults = (jobId: number) => this.request<Api.BatchEvaluations>('GET', `/job/${jobId}/evaluations`)
   humanMoves = (fen: string, options: { rating?: number; opponent_rating?: number; speed?: 'rapid' | 'blitz' } = {}) =>

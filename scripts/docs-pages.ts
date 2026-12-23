@@ -542,6 +542,20 @@ Scores are for the side that played the move: +100 is about a pawn better for th
 | \`rank\` | integer, optional | Where the search ranked it |
 | \`source\`, \`depth\` | | Which search the score came from |`
   },
+  'analysis/top-moves': {
+    intro: 'Any legal position where the game isn’t over. Stockfish searches it at 50,000 nodes each time, ranking three moves, which takes about a tenth of a second.',
+    response: {
+      rows: [
+        ['fen', 'string', 'The position'],
+        ['side_to_move', 'string', '`white` or `black`'],
+        ['source', 'string', '`lichess` or `stockfish`: where all of the scores come from'],
+        ['moves', 'array', 'Up to three moves, best first, each with `san`, `uci`, `cp` or `mate` for the side to move, and `depth`']
+      ]
+    },
+    more: `## How the moves are scored
+
+Our search picks the moves, together with any that Lichess's own evaluations of the position ranked. If Lichess has an evaluation of the position after every one of them, those much deeper scores are used and decide the order. If even one is missing, all the scores are from our own search, so two kinds of score are never compared.`
+  },
   'analysis/start-batch': {
     intro: `Positions that aren’t from a game, such as a set of studies or another program’s output. Send them in the body as plain text, one FEN per line, up to 1,000. Blank lines are skipped. Each line is checked first, and a bad one is reported by its number. Positions Lichess already ranked two moves for, repeats and finished positions aren’t searched.`,
     response: { lead: `${JOB} Read the evaluations from [Batch results](./batch) as it runs or when it is done.`, example: jobExample('evaluate', '{ "checksum": "9f2c4e1ab07d3355", "positions": 2 }') },
