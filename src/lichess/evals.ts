@@ -324,8 +324,11 @@ export async function importEvals(db: Db, source: string, options: EvalImportOpt
 const SELECT_EVAL = 'SELECT depth, knodes, cp, mate, pv, two_depth, two_knodes, cp1, mate1, best1, cp2, mate2, second FROM evals WHERE key = ?'
 
 export function lookupEval(db: Db, fenKey: string): LichessEval | null {
-  const stmt = db.prepare(SELECT_EVAL)
-  return readRow(stmt.get(evalKey(fenKey)))
+  return lookupEvalByKey(db, evalKey(fenKey))
+}
+
+export function lookupEvalByKey(db: Db, key: bigint): LichessEval | null {
+  return readRow(db.prepare(SELECT_EVAL).get(key))
 }
 
 function readRow(r: Record<string, unknown> | undefined): LichessEval | null {

@@ -42,7 +42,7 @@ async function playerOpenings(ctx: AppContext, { args }: Args): Promise<Api.Play
     const { colour, outcome } = side(g, args.username)
     if (outcome === 'aborted') continue
     count(total, outcome)
-    const opening = nameOpening(index, keysOf(ctx.db, String(g.id)), args.opening_rule as OpeningRule)
+    const opening = nameOpening(index, keysOf(ctx.db, index, String(g.id)), args.opening_rule as OpeningRule)
     if (!opening) { unnamed++; continue }
     const name = args.by === 'family' ? openingFamily(opening.name) : opening.name
     const group = by.get(name) ?? { ...results(), eco: opening.eco, win: new WinChances() }

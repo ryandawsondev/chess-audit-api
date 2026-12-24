@@ -9,7 +9,7 @@ Ask for the job every second or two, or keep one connection open to [its events]
 | Stage | What is happening |
 | --- | --- |
 | `downloading` | Fetching games: Chess.com's monthly archives one at a time, or Lichess's stream of games |
-| `preparing` | Replaying games and finding positions nobody has evaluated |
+| `preparing` | Replaying games and finding positions nobody has evaluated. The first games are searched meanwhile |
 | `searching` | Stockfish is searching those positions |
 | `finishing` | The searching is done; the last games are being finished. `done` and `total` count games |
 
@@ -32,7 +32,7 @@ Starting a job that matches one already queued or running returns that job, so i
 
 ## One of each at a time
 
-One download and one analysis or batch can run at the same time. Others wait. A download makes one request at a time, as Chess.com and Lichess ask. An analysis runs several copies of Stockfish, by default one for every two logical processors (`ENGINES` in `.env`).
+One download and one analysis or batch can run at the same time. Others wait. A download makes one request at a time, as Chess.com and Lichess ask. An analysis runs several copies of Stockfish, by default three for every four logical processors (`ENGINES` in `.env`: fewer leave more of the computer for other programs).
 
 ## Nothing is lost
 

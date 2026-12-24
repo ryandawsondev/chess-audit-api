@@ -24,6 +24,9 @@ import { importEvals } from '../src/lichess/evals.ts'
 import { syncLichessPlayer } from '../src/lichess/games.ts'
 import { importPuzzles } from '../src/lichess/puzzleImport.ts'
 import { randomPuzzle } from '../src/lichess/puzzles.ts'
+import { phasesOf } from '../src/api/facts.ts'
+import { evaluationsByKey, evaluationsOf } from '../src/engine/evaluations.ts'
+import { fenKey, positionKey, STANDARD_START } from '../src/engine/replay.ts'
 import { fetchTablebase } from '../src/lichess/tablebase.ts'
 import { decompressZstd } from '../src/lichess/zstd.ts'
 import { addGame, chesscomGame, withApi, withFakeChesscom } from './helpers.ts'
@@ -34,6 +37,40 @@ test('settings: relative paths are from the project’s folder, wherever a progr
   const read = (cwd: string) => JSON.parse(spawnSync(process.execPath, ['--input-type=module', '-e', program], { cwd, encoding: 'utf8', env: { ...process.env, DB_PATH: 'data/some.db' } }).stdout)
   assert.equal(read(tmpdir())[0], resolve('data/some.db'))
   assert.deepEqual(read(tmpdir()), read('.'))
+})
+
+test('database: one from before 0.7.1 gets the keys of its evaluations', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'keys-'))
+  try {
+    const path = join(dir, 'old.db')
+    const old = openDb(path)
+    old.exec('DROP INDEX evals_key; ALTER TABLE evals DROP COLUMN key; DROP INDEX deep_evals_key; ALTER TABLE deep_evals DROP COLUMN key; PRAGMA user_version = 4')
+    const key = fenKey(STANDARD_START)
+    old.prepare("INSERT INTO evals VALUES (?, 'sf', 50000, 14, ?, 1)").run(key, JSON.stringify([{ cp: 30, mate: null, pv: ['e2e4'] }]))
+    old.prepare("INSERT INTO deep_evals VALUES (?, 200000, 'sf', 20, ?, 1)").run(key, JSON.stringify([{ cp: 25, mate: null, pv: ['d2d4'] }]))
+    old.close()
+    const db = openDb(path)
+    assert.deepEqual(evaluationsByKey(db, null, positionKey(key)), evaluationsOf(db, null, key))
+    assert.deepEqual(evaluationsByKey(db, null, positionKey(key)).map((e) => e.nodes), [200000, 50000])
+    db.close()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('phases: kept when a game is stored, and saved together for games stored before', async () => {
+  const db = openDb(':memory:')
+  addGame(db, 'a', 100)
+  addGame(db, 'b', 200)
+  const stored = () => db.prepare('SELECT * FROM game_phases ORDER BY game_id').all().map((r) => ({ ...r }))
+  const both = stored()
+  assert.equal(both.length, 2)
+  db.exec('DELETE FROM game_phases')
+  for (const id of ['a', 'b', 'a']) assert.deepEqual(phasesOf(db, id), { middle: both[0].middlegame, end: both[0].endgame })
+  db.exec("UPDATE games SET ply_count = 3 WHERE id = 'b'") // corrected meanwhile, so what was worked out isn't kept
+  await new Promise((resolve) => setTimeout(resolve, 400))
+  assert.deepEqual(stored(), [both[0]])
+  db.close()
 })
 
 const later = () => Date.now() + STALE_AFTER_MS + 1000

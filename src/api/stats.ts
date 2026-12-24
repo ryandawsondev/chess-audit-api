@@ -2,13 +2,13 @@
  * A player's stored games, counted: an opening tree, time spent, score loss, and their opponents. Counts and spreads only, for both sides of the same games:
  * deciding what is good or bad is left to the client.
  */
-import { Chess } from 'chess.js'
 import type * as Api from '../../docs/public/chess-audit-api-types.ts'
 import { parseTimeControl } from '../chesscom/pgn.ts'
 import { loadGame } from '../engine/analyse.ts'
+import { Board } from '../engine/board.ts'
 import type { Phase } from '../engine/divider.ts'
 import { evaluationsOf, moveScore, type EvaluationSource, type Line, type MoveScore } from '../engine/evaluations.ts'
-import { fenKey, positionKey, STANDARD_START, terminalState } from '../engine/replay.ts'
+import { fenKey, positionKey, STANDARD_START } from '../engine/replay.ts'
 import { winChance } from '../engine/winChance.ts'
 import { PLAYED } from '../games/filter.ts'
 import { count, PAUSE_EVERY, pause, results, side } from './breakdowns.ts'
@@ -21,6 +21,9 @@ type Args = Parameters<Handler>[1]
 
 // ---------- Opening tree ----------
 
+/** Games read between pauses, when reading one is quick. */
+const GAMES_PER_PAUSE = 200
+
 interface Node extends Api.Results { children: Map<string, Node> }
 const node = (): Node => ({ ...results(), children: new Map() })
 
@@ -31,27 +34,25 @@ async function playerTree(ctx: AppContext, { args }: Args): Promise<Api.PlayerTr
   const { fen: _fen, ...filters } = args
   const filter = gameFilter(ctx, filters)
   const rows = ctx.db.prepare(`
-    SELECT g.id, g.white_username, g.white_result, g.black_result, gp.ply, gp.move
+    SELECT g.id, g.white_username, g.white_result, g.black_result, r.ply
     FROM player_games pg JOIN games g ON g.id = pg.game_id
     JOIN (SELECT game_id, MIN(ply) AS ply FROM game_positions WHERE key = $root GROUP BY game_id) r ON r.game_id = g.id
-    JOIN game_positions gp ON gp.game_id = g.id AND gp.ply >= r.ply AND gp.ply < r.ply + $depth
-    WHERE ${filter.where} AND ${PLAYED} ORDER BY g.id, gp.ply`).all({ ...filter.params, root: positionKey(root.key), depth })
+    WHERE ${filter.where} AND ${PLAYED} ORDER BY g.id`).all({ ...filter.params, root: positionKey(root.key) })
+  // Game by game: joined to the games, the moves would have to be sorted, with every one held at once.
+  const readMoves = ctx.db.prepare('SELECT move FROM game_positions WHERE game_id = ? AND ply >= ? AND ply < ? ORDER BY ply')
   const top = node()
-  let game: string | null = null
-  // Where this game has got to in the tree. Null once it has ended.
-  let at: Node | null = top
-  for (const r of rows) {
+  for (const [i, r] of rows.entries()) {
+    if (i % GAMES_PER_PAUSE === GAMES_PER_PAUSE - 1) await pause()
     const { outcome } = side(r, args.username)
-    if (r.id !== game) {
-      game = String(r.id)
-      at = top
-      count(top, outcome)
+    count(top, outcome)
+    let at = top
+    for (const { move } of readMoves.all(String(r.id), Number(r.ply), Number(r.ply) + depth)) {
+      if (move === null) break // the game has ended
+      const next = at.children.get(String(move)) ?? node()
+      at.children.set(String(move), next)
+      count(next, outcome)
+      at = next
     }
-    if (r.move === null || at === null) { at = null; continue }
-    const next: Node = at.children.get(String(r.move)) ?? node()
-    at.children.set(String(r.move), next)
-    count(next, outcome)
-    at = next
   }
   const minGames = Number(args.min_games)
   const most = args.top ? Number(args.top) : undefined
@@ -62,26 +63,26 @@ async function playerTree(ctx: AppContext, { args }: Args): Promise<Api.PlayerTr
     if (moves > MAX_TREE_CHANCES) throw new HttpError(400, `This tree has ${moves} moves, and win chances can be added to at most ${MAX_TREE_CHANCES}. Raise "min_games", or lower "top" or "depth".`)
   }
   /** White's win chance in the position on the board, if anything is known about it. */
-  const chanceHere = (chess: Chess): number | undefined => {
-    const terminal = terminalState(chess)
-    return whiteWin({ terminal, sideToMove: chess.turn() === 'w' ? 'white' : 'black' }, terminal ? [] : evaluationsOf(ctx.db, ctx.lichess, fenKey(chess.fen()))) ?? undefined
+  const chanceHere = (board: Board): number | undefined => {
+    const terminal = board.terminal()
+    return whiteWin({ terminal, sideToMove: board.sideToMove }, terminal ? [] : evaluationsOf(ctx.db, ctx.lichess, fenKey(board.fen()))) ?? undefined
   }
   let done = 0
-  const tree = async (n: Node, chess: Chess): Promise<Api.TreeMove[]> => {
+  const tree = async (n: Node, board: Board): Promise<Api.TreeMove[]> => {
     const out: Api.TreeMove[] = []
     for (const [uci, c] of shown(n)) {
       if (++done % PAUSE_EVERY === 0) await pause()
-      const move = chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] })
-      const chance = args.win_chance === 'true' ? chanceHere(chess) : undefined
-      const moves = await tree(c, chess)
-      chess.undo()
+      const move = board.playUci(uci)
+      const chance = args.win_chance === 'true' ? chanceHere(board) : undefined
+      const moves = await tree(c, board)
+      board.undo()
       const { children: _, ...counts } = c
       out.push({ uci, san: move.san, ...counts, white_win_chance: chance, moves })
     }
     return out
   }
   const { children: _, ...totals } = top
-  return { fen: root.fen, depth, ...totals, moves: await tree(top, new Chess(root.fen)) }
+  return { fen: root.fen, depth, ...totals, moves: await tree(top, new Board(root.fen)) }
 }
 
 /** Bucket edges, which must go up. */
@@ -94,11 +95,11 @@ function readEdges(text: string): number[] {
 // ---------- Clock use ----------
 
 /** Nearest-rank percentile of sorted values. */
-const percentile = (sorted: number[], p: number) => sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1))]
+const percentile = (sorted: Float64Array, p: number) => sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1))]
 
 function spread(values: number[]): Api.TimeSpread {
   if (!values.length) return { moves: 0 }
-  const sorted = [...values].sort((a, b) => a - b)
+  const sorted = Float64Array.from(values).sort()
   return {
     moves: sorted.length,
     mean_ms: Math.round(sorted.reduce((a, b) => a + b, 0) / sorted.length),
@@ -113,41 +114,44 @@ async function clockStats(ctx: AppContext, { args }: Args): Promise<Api.ClockSta
   const { range } = which
   const wants = new Set(args.include.split(','))
   const rows = ctx.db.prepare(`
-    SELECT m.game_id, m.ply, m.color, m.clock_ms, m.spent_ms, g.time_control, g.white_username, g.rules
-    FROM player_games pg JOIN games g ON g.id = pg.game_id JOIN moves m ON m.game_id = g.id
-    WHERE ${filter.where} AND m.spent_ms IS NOT NULL AND m.clock_ms IS NOT NULL AND m.ply > $first AND m.ply <= $final ORDER BY m.game_id, m.ply`)
-    // A move is known by the position it was played from, which is one half-move earlier.
-    .all({ ...filter.params, first: range.from, final: Math.min(range.to, 1e6) + 1 })
+    SELECT g.id, g.time_control, g.white_username, g.rules
+    FROM player_games pg JOIN games g ON g.id = pg.game_id WHERE ${filter.where}`).all(filter.params)
+  // Game by game and as plain arrays: there can be hundreds of thousands of moves.
+  const readMoves = ctx.db.prepare(`SELECT ply, color, clock_ms, spent_ms FROM moves
+    WHERE game_id = ? AND ply > ? AND ply <= ? AND spent_ms IS NOT NULL AND clock_ms IS NOT NULL ORDER BY ply`)
+  readMoves.setReturnArrays(true)
   type Bucket = { all: number[]; phase: Record<Phase, number[]>; left: number[][]; ply: Map<number, number[]> }
   const bucket = (): Bucket => ({ all: [], phase: { opening: [], middlegame: [], endgame: [] }, left: edges.map(() => []), ply: new Map() })
   const sides = { player: bucket(), opponent: bucket() }
-  const games = new Set<string>()
-  let game = null as ({ id: string } & ReturnType<typeof which.game>) | null
-  for (const m of rows) {
-    const tc = parseTimeControl(String(m.time_control))
+  const [byPhase, byPly] = [wants.has('phase'), wants.has('ply')]
+  let games = 0
+  for (const g of rows) {
+    await pause() // working out phases for the first time is slow: let other requests through
+    const tc = parseTimeControl(String(g.time_control))
     if (!tc || tc.baseSeconds === 0) continue
-    const id = String(m.game_id)
-    if (game?.id !== id) {
-      await pause() // working out phases for the first time is slow: let other requests through
-      game = { id, ...which.game(id, m.rules) }
+    const id = String(g.id)
+    const game = which.game(id, g.rules)
+    const playsWhite = String(g.white_username).toLowerCase() === args.username
+    let counted = false
+    // A move is known by the position it was played from, which is one half-move earlier.
+    for (const m of readMoves.all(id, range.from, Math.min(range.to, 1e6) + 1) as unknown as [number, Api.Colour, number, number][]) {
+      const [ply, spent] = [m[0] - 1, m[3]]
+      const before = m[2] + spent - tc.incrementSeconds * 1000
+      if (!game.counts(ply, before / 1000)) continue
+      counted = true
+      const b = playsWhite === (m[1] === 'white') ? sides.player : sides.opponent
+      b.all.push(spent)
+      const phase = byPhase ? game.phase(ply) : null
+      if (phase) b.phase[phase].push(spent)
+      if (byPly) {
+        if (!b.ply.has(ply)) b.ply.set(ply, [])
+        b.ply.get(ply)!.push(spent)
+      }
+      const percent = (100 * before) / (tc.baseSeconds * 1000)
+      const i = edges.findLastIndex((edge) => percent >= edge)
+      if (i >= 0) b.left[i].push(spent)
     }
-    const ply = Number(m.ply) - 1
-    const before = Number(m.clock_ms) + Number(m.spent_ms) - tc.incrementSeconds * 1000
-    if (!game.counts(ply, before / 1000)) continue
-    games.add(id)
-    const mine = (String(m.white_username).toLowerCase() === args.username) === (m.color === 'white')
-    const b = mine ? sides.player : sides.opponent
-    const spent = Number(m.spent_ms)
-    b.all.push(spent)
-    const phase = wants.has('phase') ? game.phase(ply) : null
-    if (phase) b.phase[phase].push(spent)
-    if (wants.has('ply')) {
-      if (!b.ply.has(ply)) b.ply.set(ply, [])
-      b.ply.get(ply)!.push(spent)
-    }
-    const percent = (100 * before) / (tc.baseSeconds * 1000)
-    const i = edges.findLastIndex((edge) => percent >= edge)
-    if (i >= 0) b.left[i].push(spent)
+    if (counted) games++
   }
   const present = (b: Bucket): Api.ClockSide => ({
     ...spread(b.all),
@@ -155,7 +159,7 @@ async function clockStats(ctx: AppContext, { args }: Args): Promise<Api.ClockSta
     by_time_left: wants.has('time_left') ? b.left.map((values, i) => ({ from_percent: edges[i], to_percent: edges[i + 1] ?? 100, ...spread(values) })) : undefined,
     by_ply: wants.has('ply') ? [...b.ply].sort((x, y) => x[0] - y[0]).map(([ply, values]) => ({ ply, ...spread(values) })) : undefined
   })
-  return { games: games.size, player: present(sides.player), opponent: present(sides.opponent) }
+  return { games, player: present(sides.player), opponent: present(sides.opponent) }
 }
 
 // ---------- Score loss ----------

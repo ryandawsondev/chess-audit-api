@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "chess-audit-api",
-    "version": "0.7.0",
+    "version": "0.7.1",
     "description": "Chess.com and Lichess games, engine analysis and Lichess data. Evaluations are given as the engines produced them, with no judgement of the moves.",
     "license": {
       "name": "Data: see /sources in the docs"

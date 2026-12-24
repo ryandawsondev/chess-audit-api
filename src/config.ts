@@ -11,7 +11,7 @@ if (existsSync(fromRoot('.env'))) process.loadEnvFile(fromRoot('.env'))
 
 const env = (name: string) => process.env[name]?.trim() || undefined
 
-export const VERSION = '0.7.0'
+export const VERSION = '0.7.1'
 export const HOST = env('HOST') ?? '127.0.0.1'
 export const PORT = Number(env('PORT') ?? 3200)
 export const DB_PATH = fromRoot(env('DB_PATH') ?? 'data/chess-audit-api.db')
@@ -28,10 +28,10 @@ export function stockfishPath(): string | null {
   return path && existsSync(fromRoot(path)) ? fromRoot(path) : null
 }
 
-/** Engines to run side by side in a job: ENGINES, else half the logical processors. */
+/** Engines to run side by side in a job: ENGINES, else three quarters of the logical processors. */
 export function engineCount(): number {
   const set = Number(env('ENGINES'))
-  return set > 0 ? set : Math.max(1, Math.floor(availableParallelism() / 2))
+  return set > 0 ? set : Math.max(1, Math.floor(availableParallelism() * 0.75))
 }
 
 /** Chess.com can block requests without contact details. */

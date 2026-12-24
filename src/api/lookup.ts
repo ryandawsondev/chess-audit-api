@@ -2,6 +2,7 @@
 import { Chess, validateFen } from 'chess.js'
 import type * as Api from '../../docs/public/chess-audit-api-types.ts'
 import { parseTimeControl } from '../chesscom/pgn.ts'
+import { Board } from '../engine/board.ts'
 import type { Evaluation as StoredEvaluation, MoveScore } from '../engine/evaluations.ts'
 import { fenKey, positionKey, STANDARD_START } from '../engine/replay.ts'
 import { winChance } from '../engine/winChance.ts'
@@ -102,8 +103,8 @@ export const side = (chess: Chess): Api.Colour => (chess.turn() === 'w' ? 'white
 export function sanLine(fen: string, pv: string[]): string[] {
   const san: string[] = []
   try {
-    const chess = new Chess(fen)
-    for (const uci of pv) san.push(chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] }).san)
+    const board = new Board(fen)
+    for (const uci of pv) san.push(board.playUci(uci).san)
   } catch { /* the rest of the line doesn't apply */ }
   return san
 }

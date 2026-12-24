@@ -71,6 +71,8 @@ CREATE TABLE IF NOT EXISTS games (
 );
 
 CREATE INDEX IF NOT EXISTS games_url ON games (url);
+-- With the ID, so a player's analysed games are counted without reading the games.
+CREATE INDEX IF NOT EXISTS games_analysed ON games (analysed_at, id) WHERE analysed_at IS NOT NULL;
 
 -- Chess.com tournaments and team matches, downloaded as a whole.
 CREATE TABLE IF NOT EXISTS events (
@@ -141,7 +143,8 @@ CREATE TABLE IF NOT EXISTS game_positions (
 );
 CREATE INDEX IF NOT EXISTS game_positions_key ON game_positions (key);
 
--- Where each game's middlegame and endgame start (src/engine/divider.ts), worked out when first needed.
+-- Where each game's middlegame and endgame start (src/engine/divider.ts), worked out when the game is
+-- stored, or when first needed for games stored before 0.7.1.
 CREATE TABLE IF NOT EXISTS game_phases (
   game_id     TEXT PRIMARY KEY REFERENCES games(id) ON DELETE CASCADE,
   middlegame  INTEGER,                     -- ply, or NULL if never reached
@@ -155,8 +158,10 @@ CREATE TABLE IF NOT EXISTS evals (
   nodes       INTEGER NOT NULL,
   depth       INTEGER NOT NULL,
   lines_json  TEXT NOT NULL,               -- [{cp, mate, wdl, pv}], best first
-  created_at  INTEGER NOT NULL
+  created_at  INTEGER NOT NULL,
+  key         INTEGER                      -- positionKey(fen_key), as in game_positions
 );
+CREATE INDEX IF NOT EXISTS evals_key ON evals (key);
 
 -- Deeper searches asked for, besides the one at the usual node budget in evals. Same shape.
 CREATE TABLE IF NOT EXISTS deep_evals (
@@ -166,8 +171,10 @@ CREATE TABLE IF NOT EXISTS deep_evals (
   depth       INTEGER NOT NULL,
   lines_json  TEXT NOT NULL,
   created_at  INTEGER NOT NULL,
+  key         INTEGER,                     -- as in evals
   PRIMARY KEY (fen_key, nodes)
 ) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS deep_evals_key ON deep_evals (key);
 
 -- Maia-2's answers, which never change for the same position, model and ratings.
 CREATE TABLE IF NOT EXISTS maia_answers (
@@ -282,12 +289,26 @@ INSERT OR IGNORE INTO request_gate VALUES ('lichess', 0);
 `
 
 /** Raise when the schema changes in a way CREATE IF NOT EXISTS can't apply, and add a step to MIGRATIONS. */
-const SCHEMA_VERSION = 4
+const SCHEMA_VERSION = 5
 
 /** From each older version to the next, for databases that can be brought up to date in place. */
 const MIGRATIONS: Record<number, string | ((db: Db) => void)> = {
   2: 'ALTER TABLE games ADD COLUMN updated_at INTEGER',
-  3: removeDaily
+  3: removeDaily,
+  4: addEvaluationKeys
+}
+
+/** 0.7.1 finds our evaluations by the key games keep of each position, without working the position out. */
+function addEvaluationKeys(db: Db) {
+  db.function('position_key', (key) => positionKey(String(key)))
+  transaction(db, () => {
+    for (const table of ['evals', 'deep_evals']) {
+      const columns = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => String(c.name))
+      if (!columns.length) continue // made below, with its key
+      if (!columns.includes('key')) db.exec(`ALTER TABLE ${table} ADD COLUMN key INTEGER`)
+      db.exec(`UPDATE ${table} SET key = position_key(fen_key) WHERE key IS NULL`)
+    }
+  })
 }
 
 /**

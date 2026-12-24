@@ -44,6 +44,7 @@ export interface SearchRequest {
 
 export interface EngineOptions {
   path: string
+  /** Default: 64. Changing it changes some results: with 16, 6 of 1,607 positions scored differently (2026-12-24). */
   hashMb?: number
   threads?: number
 }

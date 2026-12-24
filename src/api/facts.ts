@@ -1,30 +1,59 @@
 /** What can be worked out about one stored game: its phases, its Lichess opening, its moves, and the win chance at a ply. */
-import { Chess } from 'chess.js'
 import type * as Api from '../../docs/public/chess-audit-api-types.ts'
-import type { Db } from '../db.ts'
+import { transaction, type Db } from '../db.ts'
 import { loadGame } from '../engine/analyse.ts'
-import { divide, phaseAt, type Phase } from '../engine/divider.ts'
-import { evaluationsOf, type Evaluation } from '../engine/evaluations.ts'
-import { fenKey, STANDARD_START, terminalState, type ReplayedPosition } from '../engine/replay.ts'
+import { Board } from '../engine/board.ts'
+import { divide, phaseAt, type Division, type Phase } from '../engine/divider.ts'
+import { evaluationsByKey, type Evaluation } from '../engine/evaluations.ts'
+import { STANDARD_START, type ReplayedPosition } from '../engine/replay.ts'
 import { winChance } from '../engine/winChance.ts'
 import { importInfo } from '../lichess/db.ts'
-import { bookLength, nameOpening, openingIndex, type NamedOpening, type OpeningRule } from '../lichess/openings.ts'
+import { bookLength, nameOpening, openingIndex, openingKeys, type OpeningIndex, type NamedOpening, type OpeningRule } from '../lichess/openings.ts'
 import { HttpError, opt, type AppContext, type Row } from './common.ts'
 
-/** Where a game's phases start, worked out once and kept. */
-export function phasesOf(db: Db, gameId: string): { middle: number | null; end: number | null } {
+/** Phases worked out but not stored yet: one commit for many games is far quicker than one each. */
+const unsaved = new WeakMap<Db, Map<string, Division & { plies: number }>>()
+const SAVE_AFTER_MS = 250
+const SAVE_AT = 200
+
+function savePhases(db: Db) {
+  const waiting = unsaved.get(db)
+  if (!waiting?.size) return
+  const entries = [...waiting]
+  waiting.clear()
+  if (!db.isOpen) return // the server has stopped: they are worked out again when next needed
+  try {
+    transaction(db, () => {
+      // Not for a game that was deleted or corrected meanwhile.
+      const save = db.prepare('INSERT OR IGNORE INTO game_phases (game_id, middlegame, endgame) SELECT id, ?, ? FROM games WHERE id = ? AND ply_count = ?')
+      for (const [id, d] of entries) save.run(d.middle, d.end, id, d.plies)
+    })
+  } catch (error) {
+    console.error(error) // the database was busy: they are worked out again when next needed
+  }
+}
+
+/** Where a game's phases start. Worked out once and kept. */
+export function phasesOf(db: Db, gameId: string): Division {
   const kept = db.prepare('SELECT middlegame, endgame FROM game_phases WHERE game_id = ?').get(gameId)
   if (kept) return { middle: kept.middlegame as number | null, end: kept.endgame as number | null }
-  const d = divide(loadGame(db, gameId).positions.map((p) => p.fen))
-  db.prepare('INSERT OR REPLACE INTO game_phases (game_id, middlegame, endgame) VALUES (?, ?, ?)').run(gameId, d.middle, d.end)
+  let waiting = unsaved.get(db)
+  if (!waiting) unsaved.set(db, (waiting = new Map()))
+  const known = waiting.get(gameId)
+  if (known) return { middle: known.middle, end: known.end }
+  const game = loadGame(db, gameId)
+  const d = divide(game.positions.map((p) => p.fen))
+  if (!waiting.size) setTimeout(() => savePhases(db), SAVE_AFTER_MS).unref()
+  waiting.set(gameId, { ...d, plies: game.plies })
+  if (waiting.size >= SAVE_AT) savePhases(db)
   return d
 }
 
-/** The keys of a game's positions, the start first. */
-export function keysOf(db: Db, gameId: string): bigint[] {
-  const read = db.prepare('SELECT key FROM game_positions WHERE game_id = ? ORDER BY ply')
+/** The keys of a game's positions that say what its opening is, the start first. */
+export function keysOf(db: Db, index: OpeningIndex, gameId: string): bigint[] {
+  const read = db.prepare('SELECT key FROM game_positions WHERE game_id = ? AND ply <= ? ORDER BY ply')
   read.setReadBigInts(true)
-  return read.all(gameId).map((r) => r.key as bigint)
+  return openingKeys(index, (toPly = 1e6) => read.all(gameId, toPly).map((r) => r.key as bigint))
 }
 
 /** The openings list, or null if it hasn't been imported. */
@@ -38,7 +67,7 @@ export function needOpenings(ctx: AppContext) {
 
 export function openingOf(ctx: AppContext, gameId: string, rule: OpeningRule): NamedOpening | null {
   const index = openingsOf(ctx)
-  return index && nameOpening(index, keysOf(ctx.db, gameId), rule)
+  return index && nameOpening(index, keysOf(ctx.db, index, gameId), rule)
 }
 
 /** White's win chance in a position, by its preferred evaluation. Null if it has none. */
@@ -47,39 +76,16 @@ export function whiteWin(p: Pick<ReplayedPosition, 'terminal' | 'sideToMove'>, e
   return win === null ? null : p.sideToMove === 'white' ? win : Math.round((100 - win) * 100) / 100
 }
 
-type Reached = Pick<ReplayedPosition, 'fenKey' | 'terminal' | 'sideToMove'>
-/** Positions already replayed to, since a finished game's moves don't change. */
-const reached = new WeakMap<Db, Map<string, Reached | null>>()
-const MAX_KEPT = 50_000
-
-/** The position of a game after `ply` half-moves. Null if the game was shorter. */
-function positionAt(db: Db, gameId: string, ply: number): Reached | null {
-  if (!reached.has(db)) reached.set(db, new Map())
-  const kept = reached.get(db)!
-  const game = db.prepare('SELECT initial_fen, ply_count FROM games WHERE id = ?').get(gameId)
-  // With the game's length, so a game whose moves changed is worked out again.
-  const name = `${ply} ${game?.ply_count} ${gameId}`
-  const known = kept.get(name)
-  if (known !== undefined) return known
-  const initial = (game?.initial_fen ?? null) as string | null
-  const sans = db.prepare('SELECT san FROM moves WHERE game_id = ? AND ply <= ? ORDER BY ply').all(gameId, ply).map((r) => String(r.san))
-  const chess = new Chess(initial ?? STANDARD_START)
-  let found: Reached | null = null
-  if (sans.length === ply) {
-    try {
-      for (const san of sans) chess.move(san)
-      found = { fenKey: fenKey(chess.fen()), terminal: terminalState(chess), sideToMove: chess.turn() === 'w' ? 'white' : 'black' }
-    } catch { /* a move that can't be read: no position */ }
-  }
-  if (kept.size >= MAX_KEPT) kept.clear()
-  kept.set(name, found)
-  return found
-}
-
 /** A player's win chance after `ply` half-moves of a game, if that position has been evaluated. */
 export function winChanceAt(ctx: AppContext, gameId: string, ply: number, colour: Api.Colour): number | null {
-  const p = positionAt(ctx.db, gameId, ply)
-  const white = p && whiteWin(p, p.terminal ? [] : evaluationsOf(ctx.db, ctx.lichess, p.fenKey))
+  const read = ctx.db.prepare('SELECT gp.key, gp.move, g.initial_fen FROM game_positions gp JOIN games g ON g.id = gp.game_id WHERE gp.game_id = ? AND gp.ply = ?')
+  read.setReadBigInts(true)
+  const at = read.get(gameId, ply)
+  if (!at) return null // the game was shorter
+  // Only a game's last position can be over by the rules, so only there are the moves played again.
+  const terminal = at.move === null ? loadGame(ctx.db, gameId).positions[ply]?.terminal ?? null : null
+  const blackStarts = at.initial_fen !== null && String(at.initial_fen).split(' ')[1] === 'b'
+  const white = whiteWin({ terminal, sideToMove: (ply % 2 === 1) === blackStarts ? 'white' : 'black' }, terminal ? [] : evaluationsByKey(ctx.db, ctx.lichess, at.key as bigint))
   return white === null ? null : colour === 'white' ? white : 100 - white
 }
 
@@ -120,7 +126,7 @@ export function moveFilter(ctx: AppContext, args: Record<string, string>) {
     range, byClock,
     game(id: string, rules: unknown) {
       const standard = rules === 'chess' // variants have no phases and no book
-      const book = openings && standard ? bookLength(openings, keysOf(ctx.db, id)) : 0
+      const book = openings && standard ? bookLength(openings, keysOf(ctx.db, openings, id)) : 0
       let division: ReturnType<typeof phasesOf> | null = null
       const phase = (ply: number): Phase | null => (standard ? phaseAt(ply, (division ??= phasesOf(ctx.db, id))) : null)
       const counts = (ply: number, left?: number): boolean =>
@@ -135,13 +141,13 @@ export function moveFilter(ctx: AppContext, args: Record<string, string>) {
 export function movesOf(ctx: AppContext, g: Row, { from, to }: { from: number; to: number }, fens: boolean): Api.GameMove[] {
   const rows = ctx.db.prepare('SELECT ply, color, san, clock_ms, spent_ms FROM moves WHERE game_id = ? AND ply <= ? ORDER BY ply').all(String(g.id), Math.min(to, 1e6))
   // Variants have rules of their own, so their positions can't be worked out here.
-  const chess = fens && g.rules === 'chess' ? new Chess(g.initial_fen === null ? STANDARD_START : String(g.initial_fen)) : null
-  let readable = chess !== null
+  const board = fens && g.rules === 'chess' ? new Board(g.initial_fen === null ? STANDARD_START : String(g.initial_fen)) : null
+  let readable = board !== null
   return rows.map((m): Api.GameMove => {
-    if (readable) try { chess!.move(String(m.san)) } catch { readable = false }
+    if (readable) try { board!.play(String(m.san)) } catch { readable = false }
     return {
       ply: Number(m.ply), colour: m.color as Api.Colour, san: String(m.san), clock_ms: opt<number>(m.clock_ms), spent_ms: opt<number>(m.spent_ms),
-      fen: readable ? chess!.fen() : undefined
+      fen: readable ? board!.fen() : undefined
     }
   }).slice(from)
 }

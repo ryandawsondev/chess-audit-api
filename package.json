@@ -1,6 +1,6 @@
 {
   "name": "chess-audit-api",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "private": true,
   "type": "module",
   "engines": {
@@ -20,7 +20,7 @@
     "docs:pages": "node scripts/docs-pages.ts"
   },
   "dependencies": {
-    "chess.js": "^1.4.0"
+    "chess.js": "1.4.0"
   },
   "devDependencies": {
     "@fontsource/jetbrains-mono": "^5.3.1",

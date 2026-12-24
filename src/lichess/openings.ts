@@ -107,7 +107,7 @@ export type OpeningRule = 'book' | 'last'
 
 export interface NamedOpening { eco: string; name: string; ply: number }
 
-interface OpeningIndex {
+export interface OpeningIndex {
   /** Every position on a named line, by positionKey, with its name if a line ends there. */
   positions: Map<bigint, { eco: string; name: string } | null>
   /** The position each opening is known by: where its shortest line ends. */
@@ -153,6 +153,15 @@ export function bookLength(index: OpeningIndex, keys: bigint[]): number {
   let n = 0
   while (n + 1 < keys.length && index.positions.has(keys[n + 1])) n++
   return n
+}
+
+/**
+ * As many of a game's keys as its book moves and name need: up to the longest line, or all of them for
+ * the rare game that is still on named positions there. `read` gives the keys up to a ply.
+ */
+export function openingKeys(index: OpeningIndex, read: (toPly?: number) => bigint[]): bigint[] {
+  const keys = read(index.longest)
+  return keys.length > index.longest && bookLength(index, keys) === keys.length - 1 ? read() : keys
 }
 
 /**

@@ -120,7 +120,7 @@ test('a database from 0.3.0 is brought up to date in place, without its daily ga
     assert.ok(Number(db.prepare("SELECT updated_at FROM games WHERE id = 'b'").get()!.updated_at) > 0)
     db.close()
     const raw = new DatabaseSync(path)
-    assert.equal(Number(raw.prepare('PRAGMA user_version').get()!.user_version), 4)
+    assert.equal(Number(raw.prepare('PRAGMA user_version').get()!.user_version), 5)
     raw.exec('PRAGMA user_version = 99')
     raw.close()
     assert.throws(() => openDb(path), /newer version/)

@@ -43,8 +43,8 @@ function player(ctx: AppContext, base: string, row: Row): Api.Player {
   const username = String(row.username)
   const p = JSON.parse(String(row.profile_json))
   const counts = ctx.db.prepare(`
-    SELECT pg.time_class, COUNT(*) AS total, COUNT(g.analysed_at) AS analysed
-    FROM player_games pg JOIN games g ON g.id = pg.game_id WHERE pg.site = ? AND pg.username = ? GROUP BY pg.time_class`).all(site, username)
+    SELECT time_class, COUNT(*) AS total, SUM(game_id IN (SELECT id FROM games WHERE analysed_at IS NOT NULL)) AS analysed
+    FROM player_games WHERE site = ? AND username = ? GROUP BY time_class`).all(site, username)
   const details = site === 'chesscom'
     ? { url: p.url, player_id: p.player_id, title: p.title, name: p.name, avatar: p.avatar, joined: p.joined, last_online: p.last_online }
     : { url: p.url ?? `https://lichess.org/@/${username}`, title: p.title, name: p.profile?.realName, joined: seconds(p.createdAt), last_online: seconds(p.seenAt) }
@@ -551,7 +551,7 @@ function gameAnalysis(ctx: AppContext, { base, args }: Request): Api.GameAnalysi
   // One more than asked for: a move can be scored from the position after it.
   const { positions, complete } = loadGame(ctx.db, args.id, range.to + 1)
   const openings = openingsOf(ctx)
-  const keys = openings ? keysOf(ctx.db, args.id) : []
+  const keys = openings ? keysOf(ctx.db, openings, args.id) : []
   const book = openings ? bookLength(openings, keys) : 0
   const opening = openings && nameOpening(openings, keys, args.opening_rule as OpeningRule)
   const evaluations = positions.map((p) => (p.terminal || p.ply < range.from ? [] : evaluationsOf(ctx.db, ctx.lichess, p.fenKey, args.source as EvaluationSource)))
@@ -689,7 +689,7 @@ function status(ctx: AppContext): Api.Status {
     },
     players: total('SELECT COUNT(*) AS n FROM players'),
     games: total('SELECT COUNT(*) AS n FROM games'),
-    games_analysed: total('SELECT COUNT(analysed_at) AS n FROM games')
+    games_analysed: total('SELECT COUNT(*) AS n FROM games WHERE analysed_at IS NOT NULL')
   }
 }
 

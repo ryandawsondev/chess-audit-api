@@ -128,9 +128,12 @@ export interface Division {
 
 /** Divide a game, given the FEN of every position in order (index = ply). */
 export function divide(fens: string[]): Division {
-  const boards = fens.map(parseBoard)
-  const mid = boards.findIndex((b) => majorsAndMinors(b) <= 10 || backrankSparse(b) || mixedness(b) > 150)
-  const end = mid < 0 ? -1 : boards.findIndex((b) => majorsAndMinors(b) <= 6)
+  const mid = fens.findIndex((fen) => {
+    const b = parseBoard(fen)
+    return majorsAndMinors(b) <= 10 || backrankSparse(b) || mixedness(b) > 150
+  })
+  // No position before the middlegame has 6 pieces or fewer: it would have started the middlegame.
+  const end = mid < 0 ? -1 : fens.findIndex((fen, i) => i >= mid && majorsAndMinors(parseBoard(fen)) <= 6)
   return {
     middle: mid >= 0 && (end < 0 || mid < end) ? mid : null,
     end: end >= 0 ? end : null

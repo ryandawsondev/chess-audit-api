@@ -4,8 +4,8 @@
  */
 import { Chess } from 'chess.js'
 import type { Db } from '../db.ts'
-import { lookupEval } from '../lichess/evals.ts'
-import { fenKey as keyOf, terminalState } from './replay.ts'
+import { lookupEval, lookupEvalByKey, type LichessEval } from '../lichess/evals.ts'
+import { fenKey as keyOf, positionKey, terminalState } from './replay.ts'
 import type { SearchResult } from './uci.ts'
 
 /** Nodes per search. A node budget gives the same answer however busy the computer is. */
@@ -38,7 +38,10 @@ export interface Evaluation {
  * deepest search that ranked two, if there is one, is returned as well. Two searches are never mixed.
  */
 export function lichessEvaluations(lichess: Db | null, fenKey: string): Evaluation[] {
-  const e = lichess && lookupEval(lichess, fenKey)
+  return fromLichess(lichess && lookupEval(lichess, fenKey))
+}
+
+function fromLichess(e: LichessEval | null): Evaluation[] {
   if (!e) return []
   const make = (depth: number, knodes: number, lines: Line[]): Evaluation =>
     ({ source: 'lichess', engine: 'Stockfish, run by Lichess users', depth, nodes: knodes * 1000, lines })
@@ -79,6 +82,12 @@ export function evaluationsOf(db: Db, lichess: Db | null, fenKey: string, source
   return [...lichessEvaluations(lichess, fenKey), ...stockfishEvaluations(db, fenKey)]
 }
 
+/** The same, for a position known by its key, as games keep it. */
+export function evaluationsByKey(db: Db, lichess: Db | null, key: bigint): Evaluation[] {
+  const read = (table: string) => db.prepare(`SELECT engine, nodes, depth, lines_json FROM ${table} WHERE key = ? ORDER BY nodes DESC`).all(key).map(ours)
+  return [...fromLichess(lichess && lookupEvalByKey(lichess, key)), ...read('deep_evals'), ...read('evals')]
+}
+
 /**
  * Enough is known when one search ranked two moves, or ours has run (a forced move has only one line).
  * With `nodes`, only searches of at least that many nodes count.
@@ -90,11 +99,11 @@ export function storeEvaluation(db: Db, fenKey: string, engine: string, result: 
   if (!result.lines.length) throw new Error(`Engine returned no lines for ${fenKey}`)
   const lines: Line[] = result.lines.map((l) => ({ cp: l.cp, mate: l.mate, wdl: l.wdl, depth: l.depth, pv: l.pv.slice(0, 12) }))
   if (nodes === NODES) {
-    db.prepare('INSERT OR REPLACE INTO evals (fen_key, engine, nodes, depth, lines_json, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(fenKey, engine, NODES, result.depth, JSON.stringify(lines), Date.now())
+    db.prepare('INSERT OR REPLACE INTO evals (fen_key, engine, nodes, depth, lines_json, created_at, key) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(fenKey, engine, NODES, result.depth, JSON.stringify(lines), Date.now(), positionKey(fenKey))
   } else {
-    db.prepare('INSERT OR REPLACE INTO deep_evals (fen_key, nodes, engine, depth, lines_json, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(fenKey, nodes, engine, result.depth, JSON.stringify(lines), Date.now())
+    db.prepare('INSERT OR REPLACE INTO deep_evals (fen_key, nodes, engine, depth, lines_json, created_at, key) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(fenKey, nodes, engine, result.depth, JSON.stringify(lines), Date.now(), positionKey(fenKey))
   }
 }
 

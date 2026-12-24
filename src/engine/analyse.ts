@@ -27,12 +27,39 @@ interface GameWork {
   start: string
   moves: string[]
   todo: { ply: number; fenKey: string }[]
-  /** Every position that needs an evaluation, searched by this game or another. */
+  /** The positions that had no evaluation, searched by this game or another. */
   keys: string[]
   /** Its positions the tablebase covers. */
   endgames: string[]
   /** Only some of its positions were asked for, so it isn't marked analysed. */
   partial?: boolean
+}
+
+/** Games for the engines, which take them in order while more are still being added. */
+class WorkList {
+  readonly games: GameWork[] = []
+  /** Nothing more will be added. */
+  complete = false
+  /** Positions to search, in the games so far. */
+  positions = 0
+  private readonly queue: GameWork[] = []
+  private taken = 0
+
+  add(w: GameWork) {
+    this.games.push(w)
+    this.positions += w.todo.length
+    if (w.todo.length) this.queue.push(w)
+  }
+
+  close() {
+    this.complete = true
+  }
+
+  /** The next game with something to search, waiting for one if need be. Undefined when there are no more. */
+  async next(halt: () => boolean): Promise<GameWork | undefined> {
+    while (this.taken >= this.queue.length && !this.complete && !halt()) await sleep(20)
+    return halt() ? undefined : this.queue[this.taken++]
+  }
 }
 
 export interface AnalyseOptions {
@@ -77,45 +104,59 @@ export async function analyseGames(db: Db, lichess: Db | null, ids: string[], op
   const stopped = () => options.shouldStop?.() ?? false
   const markDone = db.prepare('UPDATE games SET analysed_at = ?1, updated_at = ?1 WHERE id = ?2')
   const claimed = new Set<string>()
-  const work: GameWork[] = []
+  let searching = true
+  let failed = false
+  // If preparing or finishing games fails, the engines stop too, and the error is thrown below.
+  let broken = false
+  const work = new WorkList()
   // Usual budget: any search of ours counts, as before. Deeper: only one at least this deep.
   const deep = (options.nodes ?? NODES) > NODES ? options.nodes! : 0
   const [fromPly, toPly] = [options.fromPly ?? 0, options.toPly ?? Infinity]
   const ranged = options.fromPly !== undefined || options.toPly !== undefined
 
-  for (const [i, id] of ids.entries()) {
-    if (stopped()) break
-    const game = loadGame(db, id, toPly)
-    const todo: GameWork['todo'] = []
-    const keys: string[] = []
-    const endgames: string[] = []
-    for (const p of game.positions) {
-      if (p.terminal || p.ply < fromPly) continue
-      keys.push(p.fenKey)
-      if (inTablebase(p.fen)) endgames.push(p.fen)
-      if (claimed.has(p.fenKey) || isCovered(evaluationsOf(db, lichess, p.fenKey, options.source), deep)) continue
-      claimed.add(p.fenKey) // shared by several games: searched once
-      todo.push({ ply: p.ply, fenKey: p.fenKey })
+  /** Finds what each game needs searched. The engines start on the first games while later ones are prepared. */
+  const prepare = async () => {
+    for (const [i, id] of ids.entries()) {
+      if (broken || failed || stopped()) break
+      const game = loadGame(db, id, toPly)
+      const todo: GameWork['todo'] = []
+      const keys: string[] = []
+      const endgames: string[] = []
+      for (const p of game.positions) {
+        if (p.ply % 10 === 9) await tick() // looking positions up can be slow too, and the engines wait for their next one
+        if (p.terminal || p.ply < fromPly) continue
+        if (inTablebase(p.fen)) endgames.push(p.fen)
+        if (claimed.has(p.fenKey)) { keys.push(p.fenKey); continue } // shared by several games: searched once
+        if (isCovered(evaluationsOf(db, lichess, p.fenKey, options.source), deep)) continue
+        claimed.add(p.fenKey)
+        keys.push(p.fenKey)
+        todo.push({ ply: p.ply, fenKey: p.fenKey })
+      }
+      work.add({
+        id, todo, keys, endgames, partial: fromPly > 0 || toPly < game.plies,
+        start: game.start === STANDARD_START ? 'startpos' : game.start,
+        moves: game.positions.map((p) => p.moveUci).filter((m) => m !== null)
+      })
+      options.onProgress?.('preparing', i + 1, ids.length)
+      await tick() // let the engines, downloads and heartbeats through
     }
-    work.push({
-      id, todo, keys, endgames, partial: fromPly > 0 || toPly < game.plies,
-      start: game.start === STANDARD_START ? 'startpos' : game.start,
-      moves: game.positions.map((p) => p.moveUci).filter((m) => m !== null)
-    })
-    options.onProgress?.('preparing', i + 1, ids.length)
-    await tick() // replaying is slow work; let downloads and heartbeats through
   }
 
   // The engines search; alongside, games are finished in order as their positions come in.
-  let searching = true
-  let failed = false
   let analysed = 0
   let partly = 0
   let tablebaseFailed = 0
   const asked = new Set<string>()
-  const ready = (w: GameWork) => w.keys.every((k) => isCovered(evaluationsOf(db, lichess, k, options.source), deep))
+  /** Every position has its evaluation. Ones found to have it aren't looked up again. */
+  const ready = (w: GameWork) => {
+    while (w.keys.length && isCovered(evaluationsOf(db, lichess, w.keys[w.keys.length - 1], options.source), deep)) w.keys.pop()
+    return w.keys.length === 0
+  }
   const finish = async () => {
-    for (const w of work) {
+    for (let i = 0; ; i++) {
+      while (i >= work.games.length && !work.complete && !stopped()) await sleep(20)
+      const w = work.games[i]
+      if (!w) return
       while (searching && !ready(w) && !stopped()) await sleep(100)
       if (failed || stopped()) return
       if (!ready(w)) continue // a position couldn't be searched: the game is left for another run
@@ -137,21 +178,23 @@ export async function analyseGames(db: Db, lichess: Db | null, ids: string[], op
         analysed++
       }
       // Once the searching is over, what is left is finishing games.
-      if (!searching) options.onProgress?.('finishing', analysed + partly, work.length)
+      if (!searching) options.onProgress?.('finishing', analysed + partly, work.games.length)
     }
   }
-  // If finishing games fails, the engines stop too, and the error is thrown below.
-  let broken = false
+  const preparing = prepare().finally(() => work.close())
+  preparing.catch(() => { broken = true })
   const finishing = finish()
   finishing.catch(() => { broken = true })
   let searched = 0
   try {
     searched = await runPool(db, work, options, () => broken || stopped())
+    await preparing
   } catch (error) {
     failed = true
     throw error
   } finally {
     searching = false
+    await preparing.catch(() => {}) // so that nothing is using the database after this returns
     await finishing
   }
   return {
@@ -168,28 +211,22 @@ export interface EvaluateSummary {
 /** Positions with no game around them, as in a batch job: searched without history. */
 export async function evaluatePositions(db: Db, lichess: Db | null, fens: string[], options: AnalyseOptions): Promise<EvaluateSummary> {
   const seen = new Set<string>()
-  const work: GameWork[] = []
+  const work = new WorkList()
   for (const fen of fens) {
     const key = fenKey(fen)
     const chess = new Chess(fen)
     const deep = (options.nodes ?? NODES) > NODES ? options.nodes! : 0
     if (seen.has(key) || terminalState(chess) || isCovered(evaluationsOf(db, lichess, key, options.source), deep)) continue
     seen.add(key)
-    work.push({ id: key, start: fen, moves: [], todo: [{ ply: 0, fenKey: key }], keys: [key], endgames: [] })
+    work.add({ id: key, start: fen, moves: [], todo: [{ ply: 0, fenKey: key }], keys: [key], endgames: [] })
   }
+  work.close()
   const searched = await runPool(db, work, options, () => options.shouldStop?.() ?? false)
   return { positions: fens.length, positions_searched: searched }
 }
 
-async function runPool(db: Db, work: GameWork[], options: AnalyseOptions, stopped: () => boolean): Promise<number> {
-  const queue = work.filter((w) => w.todo.length > 0)
-  const total = queue.reduce((n, w) => n + w.todo.length, 0)
-  if (total === 0 || stopped()) return 0
-  if (!options.enginePath) throw new Error('Stockfish not found. Run `npm run install-stockfish` or set STOCKFISH_PATH.')
-  const enginePath = options.enginePath
-
+async function runPool(db: Db, work: WorkList, options: AnalyseOptions, stopped: () => boolean): Promise<number> {
   let done = 0
-  let next = 0
   let crashes = 0
   const failure: { error: Error | null } = { error: null }
   const halt = () => failure.error !== null || stopped()
@@ -197,8 +234,12 @@ async function runPool(db: Db, work: GameWork[], options: AnalyseOptions, stoppe
   const worker = async () => {
     let engine: UciEngine | null = null
     try {
-      while (next < queue.length && !halt()) {
-        const game = queue[next++]
+      for (let game = await work.next(halt); game && !halt(); game = await work.next(halt)) {
+        const enginePath = options.enginePath
+        if (!enginePath) {
+          failure.error ??= new Error('Stockfish not found. Run `npm run install-stockfish` or set STOCKFISH_PATH.')
+          return
+        }
         let at = 0
         // A crash gets one retry on a fresh engine, then the game is skipped.
         for (let attempt = 0; attempt < 2 && at < game.todo.length; attempt++) {
@@ -221,7 +262,9 @@ async function runPool(db: Db, work: GameWork[], options: AnalyseOptions, stoppe
               }
               storeEvaluation(db, fenKey, engine.name, result, nodes)
               crashes = 0
-              options.onProgress?.('searching', ++done, total)
+              done++
+              // Until every game is prepared, how many positions there are isn't known.
+              if (work.complete) options.onProgress?.('searching', done, work.positions)
             }
           } catch (error) {
             engine?.kill()
@@ -238,7 +281,7 @@ async function runPool(db: Db, work: GameWork[], options: AnalyseOptions, stoppe
     }
   }
   // allSettled: every engine must have shut down before this returns or throws.
-  await Promise.allSettled(Array.from({ length: Math.max(1, Math.min(options.engines, queue.length)) }, worker))
+  await Promise.allSettled(Array.from({ length: Math.max(1, options.engines) }, worker))
   if (failure.error) throw failure.error
   return done
 }

@@ -891,7 +891,7 @@ events.addEventListener('job', (e) => {
     intro: 'Useful as a first request: it shows what the server can do.',
     response: {
       example: `{
-  "version": "0.7.0",
+  "version": "0.7.1",
   "stockfish": true,
   "maia": true,
   "chesscom_contact": true,

@@ -11,7 +11,7 @@ import { VERSION } from '../src/config.ts'
 import { moveScore, topMoves, type Evaluation } from '../src/engine/evaluations.ts'
 import type { SearchResult } from '../src/engine/uci.ts'
 import { Maia } from '../src/engine/maia.ts'
-import { fenKey, replay, STANDARD_START } from '../src/engine/replay.ts'
+import { fenKey, replay, STANDARD_START, positionKey } from '../src/engine/replay.ts'
 import { lichessResults, normalizeLichessGame, type LichessGame } from '../src/lichess/games.ts'
 import { claimNext, enqueue, finishJob } from '../src/jobs/queue.ts'
 import { runJob, type JobContext } from '../src/jobs/run.ts'
@@ -140,7 +140,7 @@ test('evaluate a move, and scores in a game analysis, without an engine when the
     const e4 = (await get(`/position/move?fen=${q(STANDARD_START)}&move=e4`)).body
     assert.deepEqual([e4.move, e4.score], [{ san: 'e4', uci: 'e2e4' }, { cp: 30, from: 'ranked_line', rank: 1, source: 'lichess', depth: 40 }])
     assert.equal((await get(`/position/move?fen=${q(STANDARD_START)}&move=d2d4`)).status, 503, 'the position after d4 needs a search')
-    db.prepare("INSERT INTO evals VALUES (?, 'sf', 50000, 14, ?, 1)").run(AFTER_D4_KEY, JSON.stringify([{ cp: -25, mate: null, depth: 14, pv: ['d7d5'] }]))
+    db.prepare("INSERT INTO evals VALUES (?, 'sf', 50000, 14, ?, 1, ?)").run(AFTER_D4_KEY, JSON.stringify([{ cp: -25, mate: null, depth: 14, pv: ['d7d5'] }]), positionKey(AFTER_D4_KEY))
     const d4 = (await get(`/position/move?fen=${q(STANDARD_START)}&move=d2d4`)).body
     assert.deepEqual(d4.score, { cp: 25, from: 'next_position', source: 'stockfish', depth: 14 })
     assert.equal(d4.evaluations[0].source, 'lichess')

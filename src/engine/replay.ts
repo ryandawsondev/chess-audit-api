@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
-import { Chess } from 'chess.js'
+import type { Chess } from 'chess.js'
+import { Board } from './board.ts'
 
 export const STANDARD_START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
 
@@ -39,20 +40,20 @@ export function positionKey(key: string): bigint {
  */
 export function replay(sans: string[], initialFen: string | null): ReplayedGame {
   const start = initialFen && initialFen !== STANDARD_START ? initialFen : STANDARD_START
-  const chess = new Chess(start)
+  const board = new Board(start)
   const positions: ReplayedPosition[] = []
 
   for (let ply = 0; ; ply++) {
     // Describe the position before the move...
-    const fen = chess.fen()
+    const fen = board.fen()
     // One move generation gives both the legal-move count and mate/stalemate.
-    const legalMoves = chess.moves().length
-    const terminal = terminalState(chess, legalMoves)
+    const legalMoves = board.legalMoves()
+    const terminal = board.terminal(legalMoves)
     const position: ReplayedPosition = {
       ply,
       fen,
       fenKey: fenKey(fen),
-      sideToMove: chess.turn() === 'w' ? 'white' : 'black',
+      sideToMove: board.sideToMove,
       moveUci: null,
       moveSan: null,
       terminal,
@@ -60,12 +61,12 @@ export function replay(sans: string[], initialFen: string | null): ReplayedGame 
     }
     positions.push(position)
 
-    // ...then play it (once: chess.js moves are the expensive part).
+    // ...then play it.
     const san = ply < sans.length ? sans[ply] : null
     if (!san || terminal) break
     try {
-      const move = chess.move(san)
-      position.moveUci = move.lan
+      const move = board.play(san)
+      position.moveUci = move.uci
       position.moveSan = move.san
     } catch {
       break

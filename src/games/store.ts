@@ -4,6 +4,8 @@
  */
 import { Chess } from 'chess.js'
 import type { Db } from '../db.ts'
+import { Board } from '../engine/board.ts'
+import { divide } from '../engine/divider.ts'
 import { fenKey, positionKey, STANDARD_START } from '../engine/replay.ts'
 
 export const SITES = ['chesscom', 'lichess'] as const
@@ -67,31 +69,25 @@ function canStart(initialFen: string | null): boolean {
 }
 
 /** Every position of a game, the start included, with the move played from it. Stops at a move that can't be read. */
-export function gamePositions(sans: string[], initialFen: string | null): { key: bigint; move: string | null }[] {
-  const chess = new Chess(initialFen && initialFen !== STANDARD_START ? initialFen : STANDARD_START)
-  const out: { key: bigint; move: string | null }[] = []
-  for (const san of sans) {
-    const key = positionKey(fenKey(chess.fen()))
-    let move
-    try {
-      move = chess.move(san)
-    } catch {
-      out.push({ key, move: null })
-      return out
-    }
-    out.push({ key, move: move.lan })
+export function gamePositions(sans: string[], initialFen: string | null): { fen: string; key: bigint; move: string | null }[] {
+  const board = new Board(initialFen ?? STANDARD_START)
+  const out: { fen: string; key: bigint; move: string | null }[] = []
+  for (let ply = 0; ; ply++) {
+    const fen = board.fen()
+    let move: string | null = null
+    if (ply < sans.length) try { move = board.play(sans[ply]).uci } catch { /* the positions stop here */ }
+    out.push({ fen, key: positionKey(fenKey(fen)), move })
+    if (move === null) return out
   }
-  out.push({ key: positionKey(fenKey(chess.fen())), move: null })
-  return out
 }
 
 /** Where a standard game ended. Null if a move can't be read. */
 function finalFen(sans: string[], initialFen: string | null): string | null {
-  const chess = new Chess(initialFen && initialFen !== STANDARD_START ? initialFen : STANDARD_START)
+  const board = new Board(initialFen ?? STANDARD_START)
   for (const san of sans) {
-    try { chess.move(san) } catch { return null }
+    try { board.play(san) } catch { return null }
   }
-  return chess.fen()
+  return board.fen()
 }
 
 /**
@@ -155,7 +151,10 @@ export function storeGame(db: Db, site: Site, username: string | null, game: Nor
   // Variant positions follow other rules, so only standard games are indexed.
   if (g.rules !== 'chess') return g.id
   const insertPosition = db.prepare('INSERT INTO game_positions (game_id, ply, key, move) VALUES (?, ?, ?, ?)')
-  gamePositions(sans, g.initialFen).forEach((p, ply) => insertPosition.run(g.id, ply, p.key, p.move))
+  const positions = gamePositions(sans, g.initialFen)
+  positions.forEach((p, ply) => insertPosition.run(g.id, ply, p.key, p.move))
+  const phases = divide(positions.map((p) => p.fen))
+  db.prepare('INSERT INTO game_phases (game_id, middlegame, endgame) VALUES (?, ?, ?)').run(g.id, phases.middle, phases.end)
   return g.id
 }
 
