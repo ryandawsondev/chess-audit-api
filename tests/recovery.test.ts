@@ -1,10 +1,11 @@
 /** Things going wrong part way: the computer sleeping, downloads cut off, engines hanging, odd games. */
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
 import { createServer } from 'node:http'
 import { connect, type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { zstdCompressSync } from 'node:zlib'
 import { PubApiClient } from '../src/chesscom/client.ts'
@@ -26,6 +27,14 @@ import { randomPuzzle } from '../src/lichess/puzzles.ts'
 import { fetchTablebase } from '../src/lichess/tablebase.ts'
 import { decompressZstd } from '../src/lichess/zstd.ts'
 import { addGame, chesscomGame, withApi, withFakeChesscom } from './helpers.ts'
+
+test('settings: relative paths are from the project’s folder, wherever a program is run', () => {
+  const config = new URL('../src/config.ts', import.meta.url).href
+  const program = `const c = await import('${config}'); console.log(JSON.stringify([c.DB_PATH, c.LICHESS_DB_PATH, c.stockfishPath()]))`
+  const read = (cwd: string) => JSON.parse(spawnSync(process.execPath, ['--input-type=module', '-e', program], { cwd, encoding: 'utf8', env: { ...process.env, DB_PATH: 'data/some.db' } }).stdout)
+  assert.equal(read(tmpdir())[0], resolve('data/some.db'))
+  assert.deepEqual(read(tmpdir()), read('.'))
+})
 
 const later = () => Date.now() + STALE_AFTER_MS + 1000
 const json = (body: unknown) => new Response(JSON.stringify(body))

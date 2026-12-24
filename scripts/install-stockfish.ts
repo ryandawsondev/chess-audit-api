@@ -9,6 +9,9 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync, chmodSync } from 'node:fs'
 import { join, relative } from 'node:path'
+import { ROOT } from '../src/config.ts'
+
+process.chdir(ROOT) // the engines folder is the project's, wherever this is run
 
 const TARGET_DIR = 'engines/stockfish'
 /** Unpacked here first, so a failure leaves the engine already installed as it was. */

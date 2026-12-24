@@ -1,26 +1,31 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { availableParallelism } from 'node:os'
+import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-if (existsSync('.env')) process.loadEnvFile('.env')
+/** The project's folder. Relative paths in the settings are from here, whichever folder a program is run in. */
+export const ROOT = fileURLToPath(new URL('..', import.meta.url))
+const fromRoot = (path: string) => (path === ':memory:' ? path : resolve(ROOT, path))
+
+if (existsSync(fromRoot('.env'))) process.loadEnvFile(fromRoot('.env'))
 
 const env = (name: string) => process.env[name]?.trim() || undefined
 
 export const VERSION = '0.7.0'
 export const HOST = env('HOST') ?? '127.0.0.1'
 export const PORT = Number(env('PORT') ?? 3200)
-export const DB_PATH = env('DB_PATH') ?? 'data/chess-audit-api.db'
-export const LICHESS_DB_PATH = env('LICHESS_DB_PATH') ?? 'data/lichess.db'
+export const DB_PATH = fromRoot(env('DB_PATH') ?? 'data/chess-audit-api.db')
+export const LICHESS_DB_PATH = fromRoot(env('LICHESS_DB_PATH') ?? 'data/lichess.db')
 export const CORS_ORIGINS = (env('CORS_ORIGINS') ?? '').split(',').map((s) => s.trim()).filter(Boolean)
 
 /** STOCKFISH_PATH, else the copy installed by `npm run install-stockfish`. Null if there is neither. */
 export function stockfishPath(): string | null {
   const set = env('STOCKFISH_PATH')
-  if (set) return existsSync(set) ? set : null
-  const marker = 'engines/stockfish/VERSION'
+  if (set) return existsSync(fromRoot(set)) ? fromRoot(set) : null
+  const marker = fromRoot('engines/stockfish/VERSION')
   if (!existsSync(marker)) return null
   const path = readFileSync(marker, 'utf8').split(/\r?\n/)[1]?.trim()
-  return path && existsSync(path) ? path : null
+  return path && existsSync(fromRoot(path)) ? fromRoot(path) : null
 }
 
 /** Engines to run side by side in a job: ENGINES, else half the logical processors. */
@@ -40,8 +45,8 @@ export const hasChesscomContact = () => env('CHESSCOM_CONTACT') !== undefined
 export function maiaCommand(): { command: string; args: string[] } | null {
   const python = env('MAIA_PYTHON')
   const models = env('MAIA_MODELS')
-  if (!python || !models || !existsSync(python) || !existsSync(models)) return null
-  return { command: python, args: ['-I', fileURLToPath(new URL('./engine/maia2_server.py', import.meta.url)), models] }
+  if (!python || !models || !existsSync(fromRoot(python)) || !existsSync(fromRoot(models))) return null
+  return { command: fromRoot(python), args: ['-I', fileURLToPath(new URL('./engine/maia2_server.py', import.meta.url)), fromRoot(models)] }
 }
 
 /** Hosts a job's callback may go to, comma separated. Default: this computer. */

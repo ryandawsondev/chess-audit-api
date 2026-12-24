@@ -12,8 +12,8 @@
  *
  * Each import replaces what was there. Add --force to replace data in a file outside this project.
  */
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
-import { DB_PATH, LICHESS_DB_PATH } from '../src/config.ts'
+import { dirname, isAbsolute, join, relative } from 'node:path'
+import { DB_PATH, LICHESS_DB_PATH, ROOT } from '../src/config.ts'
 import { openDb } from '../src/db.ts'
 import { buildPuzzleIndex } from '../src/lichess/puzzleIndex.ts'
 import { createLichessDb, importInfo, openLichessDb } from '../src/lichess/db.ts'
@@ -52,7 +52,7 @@ if (!['openings', 'puzzles', 'evals'].includes(command)) {
   console.error(`Unknown command "${command}". Use openings, puzzles, evals, puzzle-index or status.`)
   process.exit(1)
 }
-const outside = relative('.', resolve(LICHESS_DB_PATH))
+const outside = relative(ROOT, LICHESS_DB_PATH)
 if ((outside.startsWith('..') || isAbsolute(outside)) && !('force' in flags)) {
   console.error(`LICHESS_DB_PATH is ${LICHESS_DB_PATH}, which belongs to another project. Importing would replace its data.\nAdd --force to do that, or set LICHESS_DB_PATH=data/lichess.db.`)
   process.exit(1)
