@@ -304,9 +304,9 @@ test('keys: required when set, read-only keys can’t change things, and limits 
 
 test('top moves: Lichess scores only when it has one for every move, else all from our search', async () => {
   const lichess = createLichessDb(':memory:')
-  const insert = lichess.prepare('INSERT INTO evals (key, depth, knodes, cp, mate, pv) VALUES (?, 40, 9000, ?, ?, ?)')
+  const insert = lichess.prepare('INSERT INTO evals (key, depth, knodes, cp, mate, pv) VALUES (?, ?, 9000, ?, ?, ?)')
   insert.setReadBigInts(true)
-  const know = (moves: string[], cp: number | null, mate: number | null = null) => insert.run(evalKey(replay(moves, null).positions.at(-1)!.fenKey), cp, mate, Buffer.from(Uint16Array.of(packMove('a7a6')).buffer))
+  const know = (moves: string[], cp: number | null, mate: number | null = null, depth = 40) => insert.run(evalKey(replay(moves, null).positions.at(-1)!.fenKey), depth, cp, mate, Buffer.from(Uint16Array.of(packMove('a7a6')).buffer))
   const line = (uci: string, cp: number) => ({ multipv: 1, depth: 14, cp, mate: null, wdl: null, pv: [uci] })
   const search = { depth: 14, timeMs: 1, lines: [line('g1f3', 30), line('d2d4', 28), line('e2e4', 25)] } as unknown as SearchResult
   know(['Nf3'], -20)
@@ -316,6 +316,11 @@ test('top moves: Lichess scores only when it has one for every move, else all fr
   know(['e4'], -35)
   const after = topMoves(lichess, STANDARD_START, search)
   assert.deepEqual([after.source, after.moves.map((m) => [m.san, m.cp, m.depth])], ['lichess', [['e4', 35, 40], ['d4', 31, 40], ['Nf3', 20, 40]]])
+  // A move our search missed is ranked too if Lichess has it, and one it doesn't have changes nothing.
+  know(['c4'], -33)
+  know(['a4'], -90, null, 20) // too shallow to be added
+  assert.deepEqual(topMoves(lichess, STANDARD_START, search).moves.map((m) => [m.san, m.cp]), [['e4', 35], ['c4', 33], ['d4', 31]])
+  assert.deepEqual(topMoves(lichess, STANDARD_START, search, 3, ['g1f3', 'd2d4']).moves.map((m) => m.san), ['d4', 'Nf3'], 'only the moves asked for')
   // Mate now beats mate later, and both beat any score.
   const mating = topMoves(null, '6k1/5ppp/8/8/8/8/8/K3R3 w - - 0 1', { ...search, lines: [line('e1e7', 900), { ...line('e1e8', 0), cp: null, mate: 1 }] } as unknown as SearchResult)
   assert.deepEqual(mating.moves.map((m) => m.san), ['Re8#', 'Re7'])

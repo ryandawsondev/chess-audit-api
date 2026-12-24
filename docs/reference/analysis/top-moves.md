@@ -17,4 +17,4 @@ Any legal position where the game isn’t over. Stockfish searches it each time,
 
 ## How the moves are scored
 
-Our search picks the moves, together with any that Lichess's own evaluations of the position ranked. If Lichess has an evaluation of the position after every one of them, those much deeper scores are used and decide the order. If even one is missing, all the scores are from our own search, so two kinds of score are never compared.
+Our search ranks the moves first. If Lichess has an evaluation of the position after every one of them, and after any that its own evaluations of the position ranked, then its much deeper scores are used instead, and every other move it has searched to depth 30 or more is ranked too, so a good move our short search missed is still listed. If even one is missing, all the scores are from our own search, so two kinds of score are never compared.

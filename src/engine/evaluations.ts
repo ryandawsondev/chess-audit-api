@@ -157,30 +157,38 @@ export interface TopMove { uci: string; san: string; cp: number | null; mate: nu
 /** Best first: mates, quickest first, then scores, then getting mated, latest first. */
 const worth = (m: { cp: number | null; mate: number | null }) => (m.mate === null ? m.cp ?? 0 : m.mate > 0 ? 1e6 - m.mate : -1e6 - m.mate)
 
+/** A move neither search ranked needs a Lichess evaluation this deep to be listed: shallower ones can flatter a poor move. */
+const UNRANKED_DEPTH = 30
+
 /**
- * The best few moves. Our own search picks them, with any Lichess ranked. Each is scored by
- * Lichess's evaluation of the position after it, far deeper than ours, but only if all of them have
- * one: otherwise every score is our search's, so that moves scored in two ways are never compared.
+ * The best few moves. Lichess's evaluations of the positions after each move, far deeper than our
+ * search, rank every move that has a good one, but only if all the moves our search or Lichess ranked do:
+ * otherwise every score is our search's, so that moves scored in two ways are never compared. Every
+ * move, because a short search can miss a good one, and rescoring only its own picks would hide that.
  * With `only`, no other move is considered. Without `lichess`, every score is our search's.
  */
 export function topMoves(lichess: Db | null, fen: string, search: SearchResult, count = TOP_MOVES, only?: string[]): { source: Evaluation['source']; moves: TopMove[] } {
   const sanOf = new Map(new Chess(fen).moves({ verbose: true }).filter((m) => !only || only.includes(m.lan)).map((m) => [m.lan, m]))
   const lines = search.lines.filter((l) => sanOf.has(l.pv[0]))
-  const candidates = new Set([...lines.map((l) => l.pv[0]), ...lichessEvaluations(lichess, keyOf(fen)).flatMap((e) => e.lines.map((l) => l.pv[0]))].filter((uci) => sanOf.has(uci)))
+  const ranked = new Set([...lines.map((l) => l.pv[0]), ...lichessEvaluations(lichess, keyOf(fen)).flatMap((e) => e.lines.map((l) => l.pv[0]))].filter((uci) => sanOf.has(uci)))
   const deep: TopMove[] = []
-  for (const uci of lichess ? candidates : []) {
+  let missing = !lichess || ranked.size === 0
+  // The ranked ones first, so they stay ahead of other moves with the same score.
+  for (const uci of missing ? [] : new Set([...ranked, ...sanOf.keys()])) {
     const move = sanOf.get(uci)!
     const after = new Chess(move.after)
     const over = terminalState(after)
     const e = over ? null : lichess && lookupEval(lichess, keyOf(move.after))
     if (over) deep.push({ uci, san: move.san, cp: over === 'checkmate' ? null : 0, mate: over === 'checkmate' ? 1 : null, depth: 0 })
-    else if (e) {
+    else if (e && (ranked.has(uci) || e.depth >= UNRANKED_DEPTH)) {
       // Turned round to the side that moved. A mate it gives is one move longer from here.
       const { cp, mate } = e.score
       deep.push({ uci, san: move.san, cp: cp === null ? null : 0 - cp, mate: mate === null ? null : mate < 0 ? 1 - mate : -mate, depth: e.depth })
-    } else break
+    } else if (ranked.has(uci)) {
+      missing = true
+      break
+    }
   }
-  const all = deep.length === candidates.size && deep.length > 0
-  const moves = all ? deep : lines.map((l) => ({ uci: l.pv[0], san: sanOf.get(l.pv[0])!.san, cp: l.cp, mate: l.mate, depth: l.depth }))
-  return { source: all ? 'lichess' : 'stockfish', moves: moves.sort((a, b) => worth(b) - worth(a)).slice(0, count) }
+  const moves = !missing ? deep : lines.map((l) => ({ uci: l.pv[0], san: sanOf.get(l.pv[0])!.san, cp: l.cp, mate: l.mate, depth: l.depth }))
+  return { source: !missing ? 'lichess' : 'stockfish', moves: moves.sort((a, b) => worth(b) - worth(a)).slice(0, count) }
 }
