@@ -1,5 +1,5 @@
 /** Analyse games: find the positions nobody has evaluated yet and search them on a pool of engines. */
-import type { Db } from '../db.ts'
+import { prepared, type Db } from '../db.ts'
 import { fetchTablebase, inTablebase } from '../lichess/tablebase.ts'
 import { evaluationsOf, isCovered, MULTIPV, NODES, storeEvaluation, type EvaluationSource } from './evaluations.ts'
 import { Chess } from 'chess.js'
@@ -15,8 +15,8 @@ export interface LoadedGame extends ReplayedGame {
 
 /** A game's positions, all of them or up to the one after `toPly` half-moves. */
 export function loadGame(db: Db, id: string, toPly = Infinity): LoadedGame {
-  const sans = db.prepare('SELECT san FROM moves WHERE game_id = ? ORDER BY ply').all(id).map((r) => String(r.san))
-  const initial = db.prepare('SELECT initial_fen FROM games WHERE id = ?').get(id)?.initial_fen as string | null
+  const sans = prepared(db, 'SELECT san FROM moves WHERE game_id = ? ORDER BY ply').all(id).map((r) => String(r.san))
+  const initial = prepared(db, 'SELECT initial_fen FROM games WHERE id = ?').get(id)?.initial_fen as string | null
   const wanted = sans.slice(0, toPly)
   const game = replay(wanted, initial)
   return { ...game, complete: game.positions.length === wanted.length + 1, plies: sans.length }
@@ -31,34 +31,47 @@ interface GameWork {
   keys: string[]
   /** Its positions the tablebase covers. */
   endgames: string[]
+  /** Engines that crashed on it. */
+  crashes?: number
+  /** It crashed too many, so the rest of its positions are left. */
+  skipped?: boolean
   /** Only some of its positions were asked for, so it isn't marked analysed. */
   partial?: boolean
 }
 
-/** Games for the engines, which take them in order while more are still being added. */
+/** One position to search. */
+interface Task { game: GameWork; ply: number; fenKey: string }
+
+/** Work for the engines, which take the games' positions in order while more games are still being added. */
 class WorkList {
   readonly games: GameWork[] = []
   /** Nothing more will be added. */
   complete = false
-  /** Positions to search, in the games so far. */
-  positions = 0
-  private readonly queue: GameWork[] = []
+  private readonly queue: Task[] = []
   private taken = 0
 
   add(w: GameWork) {
     this.games.push(w)
-    this.positions += w.todo.length
-    if (w.todo.length) this.queue.push(w)
+    for (const t of w.todo) this.queue.push({ game: w, ...t })
   }
 
   close() {
     this.complete = true
   }
 
-  /** The next game with something to search, waiting for one if need be. Undefined when there are no more. */
-  async next(halt: () => boolean): Promise<GameWork | undefined> {
-    while (this.taken >= this.queue.length && !this.complete && !halt()) await sleep(20)
-    return halt() ? undefined : this.queue[this.taken++]
+  /** Positions to search, in the games so far. */
+  get positions(): number {
+    return this.queue.length
+  }
+
+  /** The next position, waiting for one if need be. Undefined when there are no more. */
+  async next(halt: () => boolean): Promise<Task | undefined> {
+    for (;;) {
+      while (this.taken >= this.queue.length && !this.complete && !halt()) await sleep(20)
+      if (halt()) return undefined
+      const task = this.queue[this.taken++]
+      if (!task?.game.skipped) return task
+    }
   }
 }
 
@@ -234,41 +247,43 @@ async function runPool(db: Db, work: WorkList, options: AnalyseOptions, stopped:
   const worker = async () => {
     let engine: UciEngine | null = null
     try {
-      for (let game = await work.next(halt); game && !halt(); game = await work.next(halt)) {
+      for (let task = await work.next(halt); task && !halt(); task = await work.next(halt)) {
         const enginePath = options.enginePath
         if (!enginePath) {
           failure.error ??= new Error('Stockfish not found. Run `npm run install-stockfish` or set STOCKFISH_PATH.')
           return
         }
-        let at = 0
-        // A crash gets one retry on a fresh engine, then the game is skipped.
-        for (let attempt = 0; attempt < 2 && at < game.todo.length; attempt++) {
+        const { game, ply, fenKey } = task
+        const nodes = options.nodes ?? NODES
+        // A game gets one more try on a fresh engine after a crash, then is skipped.
+        while (!game.skipped) {
           try {
             engine ??= await UciEngine.start({ path: enginePath })
-            for (; at < game.todo.length; at++) {
-              if (halt()) return
-              const { ply, fenKey } = game.todo[at]
-              const nodes = options.nodes ?? NODES
-              const searching = engine
-              // A hung engine is stopped, which fails the search like a crash.
-              const timer = setTimeout(() => searching.kill(), options.searchTimeoutMs ?? searchTimeoutMs(nodes))
-              let result
-              try {
-                // Cleared before every position, so results are reproducible (see newGame).
-                await engine.newGame()
-                result = await engine.search({ start: game.start, moves: game.moves.slice(0, ply), nodes, multipv: MULTIPV })
-              } finally {
-                clearTimeout(timer)
-              }
-              storeEvaluation(db, fenKey, engine.name, result, nodes)
-              crashes = 0
-              done++
-              // Until every game is prepared, how many positions there are isn't known.
-              if (work.complete) options.onProgress?.('searching', done, work.positions)
+            if (halt()) return
+            const searching = engine
+            // A hung engine is stopped, which fails the search like a crash.
+            const timer = setTimeout(() => searching.kill(), options.searchTimeoutMs ?? searchTimeoutMs(nodes))
+            let result
+            try {
+              // Cleared before every position, so results are reproducible (see newGame).
+              await engine.newGame()
+              result = await engine.search({ start: game.start, moves: game.moves.slice(0, ply), nodes, multipv: MULTIPV })
+            } finally {
+              clearTimeout(timer)
             }
+            storeEvaluation(db, fenKey, engine.name, result, nodes)
+            crashes = 0
+            done++
+            // Until every game is prepared, how many positions there are isn't known.
+            if (work.complete) options.onProgress?.('searching', done, work.positions)
+            break
           } catch (error) {
             engine?.kill()
             engine = null
+            // Other engines can be on the same game: once it is skipped, their crashes say nothing new.
+            if (game.skipped) break
+            game.crashes = (game.crashes ?? 0) + 1
+            game.skipped = game.crashes >= 2
             if (++crashes >= MAX_CONSECUTIVE_CRASHES) {
               failure.error ??= new Error(`The engine failed ${crashes} times in a row. Last error: ${error instanceof Error ? error.message : error}`)
             }

@@ -3,7 +3,7 @@
  * position it passed through, so games can be found by position.
  */
 import { Chess } from 'chess.js'
-import type { Db } from '../db.ts'
+import { prepared, type Db } from '../db.ts'
 import { Board } from '../engine/board.ts'
 import { divide } from '../engine/divider.ts'
 import { fenKey, positionKey, STANDARD_START } from '../engine/replay.ts'
@@ -81,29 +81,24 @@ export function gamePositions(sans: string[], initialFen: string | null): { fen:
   }
 }
 
-/** Where a standard game ended. Null if a move can't be read. */
-function finalFen(sans: string[], initialFen: string | null): string | null {
-  const board = new Board(initialFen ?? STANDARD_START)
-  for (const san of sans) {
-    try { board.play(san) } catch { return null }
-  }
-  return board.fen()
-}
-
 /**
  * Store a game, for a downloaded player or, with no username, for an event only. A game already
  * stored under another ID (Chess.com archives give a uuid, events often don't) keeps that ID,
  * found by its URL. Returns the ID it is stored under.
  */
 export function storeGame(db: Db, site: Site, username: string | null, game: NormalizedGame): string {
-  const known = db.prepare('SELECT id FROM games WHERE url = ? AND id <> ? LIMIT 1').get(game.url, game.id)
+  const known = prepared(db, 'SELECT id FROM games WHERE url = ? AND id <> ? LIMIT 1').get(game.url, game.id)
   const g = known ? { ...game, id: String(known.id) } : { ...game }
   // A standard game from a start that can't be set up can't be replayed or analysed either.
   if (g.rules === 'chess' && !canStart(g.initialFen)) g.rules = 'fromPosition'
   const sans = g.moves.map((m) => m.san)
-  const existing = db.prepare('SELECT ply_count FROM games WHERE id = ?').get(g.id)
+  let replayed: ReturnType<typeof gamePositions> | undefined
+  const positions = () => (replayed ??= gamePositions(sans, g.initialFen))
+  /** Where the game ended: from the site, else from the moves of a standard game. Null if one can't be read. */
+  const finalFen = () => g.finalFen ?? (g.rules === 'chess' && positions().length === sans.length + 1 ? positions().at(-1)!.fen : null)
+  const existing = prepared(db, 'SELECT ply_count FROM games WHERE id = ?').get(g.id)
   const sameMoves = existing !== undefined && Number(existing.ply_count) === g.plyCount
-  db.prepare(`
+  prepared(db, `
     INSERT INTO games (
       id, site, url, end_time, time_control, time_class, rules, rated,
       white_username, white_rating, white_result, white_accuracy,
@@ -127,34 +122,33 @@ export function storeGame(db: Db, site: Site, username: string | null, game: Nor
     g.id, site, g.url, g.endTime, g.timeControl, g.timeClass, g.rules, g.rated === null ? null : Number(g.rated),
     g.white.username, g.white.rating, g.white.result, g.white.accuracy,
     g.black.username, g.black.rating, g.black.result, g.black.accuracy,
-    g.eco, g.openingUrl, g.openingName, g.termination, g.plyCount, g.initialFen, g.finalFen ?? (g.rules === 'chess' ? finalFen(sans, g.initialFen) : null),
+    g.eco, g.openingUrl, g.openingName, g.termination, g.plyCount, g.initialFen, finalFen(),
     g.tournament, g.match, g.pgn, Date.now()
   )
   if (username !== null) {
-    db.prepare('INSERT OR IGNORE INTO player_games (site, username, game_id, end_time, time_class, rules) VALUES (?, ?, ?, ?, ?, ?)')
+    prepared(db, 'INSERT OR IGNORE INTO player_games (site, username, game_id, end_time, time_class, rules) VALUES (?, ?, ?, ?, ?, ?)')
       .run(site, username, g.id, g.endTime, g.timeClass, g.rules)
   }
   if (existing && !sameMoves) {
     // The site has corrected the game: its analysis was of other moves.
-    db.prepare('UPDATE games SET ply_count = ?, final_fen = ?, end_time = ?, analysed_at = NULL WHERE id = ?')
-      .run(g.plyCount, g.finalFen ?? (g.rules === 'chess' ? finalFen(sans, g.initialFen) : null), g.endTime, g.id)
-    db.prepare('UPDATE player_games SET end_time = ? WHERE game_id = ?').run(g.endTime, g.id)
+    prepared(db, 'UPDATE games SET ply_count = ?, final_fen = ?, end_time = ?, analysed_at = NULL WHERE id = ?')
+      .run(g.plyCount, finalFen(), g.endTime, g.id)
+    prepared(db, 'UPDATE player_games SET end_time = ? WHERE game_id = ?').run(g.endTime, g.id)
   }
 
   // A finished game's moves don't change, so a game stored before (by either player) is done.
   if (sameMoves) return g.id
-  db.prepare('DELETE FROM moves WHERE game_id = ?').run(g.id)
-  db.prepare('DELETE FROM game_phases WHERE game_id = ?').run(g.id)
-  const insertMove = db.prepare('INSERT INTO moves (game_id, ply, color, san, clock_ms, spent_ms) VALUES (?, ?, ?, ?, ?, ?)')
+  prepared(db, 'DELETE FROM moves WHERE game_id = ?').run(g.id)
+  prepared(db, 'DELETE FROM game_phases WHERE game_id = ?').run(g.id)
+  const insertMove = prepared(db, 'INSERT INTO moves (game_id, ply, color, san, clock_ms, spent_ms) VALUES (?, ?, ?, ?, ?, ?)')
   for (const m of g.moves) insertMove.run(g.id, m.ply, m.color, m.san, m.clockMs, m.spentMs)
-  db.prepare('DELETE FROM game_positions WHERE game_id = ?').run(g.id)
+  prepared(db, 'DELETE FROM game_positions WHERE game_id = ?').run(g.id)
   // Variant positions follow other rules, so only standard games are indexed.
   if (g.rules !== 'chess') return g.id
-  const insertPosition = db.prepare('INSERT INTO game_positions (game_id, ply, key, move) VALUES (?, ?, ?, ?)')
-  const positions = gamePositions(sans, g.initialFen)
-  positions.forEach((p, ply) => insertPosition.run(g.id, ply, p.key, p.move))
-  const phases = divide(positions.map((p) => p.fen))
-  db.prepare('INSERT INTO game_phases (game_id, middlegame, endgame) VALUES (?, ?, ?)').run(g.id, phases.middle, phases.end)
+  const insertPosition = prepared(db, 'INSERT INTO game_positions (game_id, ply, key, move) VALUES (?, ?, ?, ?)')
+  positions().forEach((p, ply) => insertPosition.run(g.id, ply, p.key, p.move))
+  const phases = divide(positions().map((p) => p.fen))
+  prepared(db, 'INSERT INTO game_phases (game_id, middlegame, endgame) VALUES (?, ?, ?)').run(g.id, phases.middle, phases.end)
   return g.id
 }
 

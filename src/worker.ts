@@ -11,6 +11,9 @@ import { runJob, type JobContext } from './jobs/run.ts'
 import { openLichessDb } from './lichess/db.ts'
 
 const db = openDb(DB_PATH)
+// Don't wait for the disk after every saved evaluation. A power cut can lose the last few moments of
+// work, never the order it was done in, so the job carries on from what is there.
+db.exec('PRAGMA synchronous = NORMAL')
 let stopping = false
 const stop = () => { stopping = true }
 process.on('SIGINT', stop)

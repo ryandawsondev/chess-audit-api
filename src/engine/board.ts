@@ -12,12 +12,19 @@ interface RawMove { from: number; to: number; piece: string; captured?: string; 
 interface Internals {
   _board: ({ type: string; color: 'w' | 'b' } | undefined)[]
   _turn: 'w' | 'b'
+  _kings: Record<'w' | 'b', number>
   _moves(options?: { legal?: boolean; piece?: string }): RawMove[]
   _makeMove(move: RawMove): void
   _undoMove(): RawMove | null
   _isKingAttacked(color: 'w' | 'b'): boolean
   _moveFromSan(san: string): RawMove | null
+  _pieceKey(square: number): bigint
+  _epKey(): bigint
+  _castlingKey(): bigint
 }
+
+/** chess.js keeps a hash of the position to notice repetitions, which nothing here asks about. */
+const noHash = () => 0n
 
 const square = (i: number) => String.fromCharCode(97 + (i & 15)) + String(8 - (i >> 4))
 const index = (name: string) => (8 - Number(name[1])) * 16 + name.charCodeAt(0) - 97
@@ -30,12 +37,15 @@ export type Terminal = 'checkmate' | 'stalemate' | 'draw'
 export interface PlayedMove { uci: string; san: string }
 
 export class Board {
-  readonly chess: Chess
+  private readonly chess: Chess
   private readonly inner: Internals
+  /** The side to move is in check. Undefined until it is needed. */
+  private check: boolean | undefined
 
   constructor(fen?: string) {
     this.chess = new Chess(fen)
     this.inner = this.chess as unknown as Internals
+    Object.assign(this.inner, { _pieceKey: noHash, _epKey: noHash, _castlingKey: noHash })
   }
 
   fen(): string {
@@ -48,12 +58,12 @@ export class Board {
 
   /** How many legal moves there are. */
   legalMoves(): number {
-    return this.inner._moves().length
+    return this.inner._moves({ legal: false }).filter((m) => this.isLegal(m)).length
   }
 
   /** How the game ends here by the rules, or null if it goes on. */
   terminal(legalMoves = this.legalMoves()): Terminal | null {
-    if (legalMoves === 0) return this.chess.inCheck() ? 'checkmate' : 'stalemate'
+    if (legalMoves === 0) return this.inCheck() ? 'checkmate' : 'stalemate'
     return this.chess.isInsufficientMaterial() ? 'draw' : null
   }
 
@@ -91,18 +101,29 @@ export class Board {
 
   undo(): void {
     this.inner._undoMove()
+    this.check = undefined
+  }
+
+  private inCheck(): boolean {
+    return (this.check ??= this.inner._isKingAttacked(this.inner._turn))
+  }
+
+  /** Whether a move leaves its own king safe. Most can't do otherwise, so only the others are tried out. */
+  private isLegal(m: RawMove): boolean {
+    const { _turn: us, _kings, _board } = this.inner
+    const [ranks, files] = [(m.from >> 4) - (_kings[us] >> 4), (m.from & 15) - (_kings[us] & 15)]
+    const inLine = ranks === 0 || files === 0 || ranks === files || ranks === -files
+    const enPassant = m.piece === 'p' && m.captured !== undefined && !_board[m.to]
+    if (m.piece !== 'k' && !inLine && !enPassant && !this.inCheck()) return true
+    this.inner._makeMove(m)
+    const legal = !this.inner._isKingAttacked(us)
+    this.inner._undoMove()
+    return legal
   }
 
   /** The legal moves of one kind of piece to one square. */
   private legal(piece: string, to: number): RawMove[] {
-    const us = this.inner._turn
-    return this.inner._moves({ legal: false, piece }).filter((m) => {
-      if (m.to !== to) return false
-      this.inner._makeMove(m)
-      const legal = !this.inner._isKingAttacked(us)
-      this.inner._undoMove()
-      return legal
-    })
+    return this.inner._moves({ legal: false, piece }).filter((m) => m.to === to && this.isLegal(m))
   }
 
   /** SAN without the mark for check or mate. `same` has every legal move of this kind of piece to the same square. */
@@ -120,7 +141,8 @@ export class Board {
 
   private make(m: RawMove, name: string): PlayedMove {
     this.inner._makeMove(m)
-    const mark = !this.chess.inCheck() ? '' : this.inner._moves().length ? '+' : '#'
+    this.check = undefined
+    const mark = !this.inCheck() ? '' : this.legalMoves() ? '+' : '#'
     return { uci: square(m.from) + square(m.to) + (m.promotion ?? ''), san: name + mark }
   }
 }

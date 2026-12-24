@@ -3,7 +3,7 @@
  * came, with no judgement added. Scores and lines are from the side to move's view.
  */
 import { Chess } from 'chess.js'
-import type { Db } from '../db.ts'
+import { prepared, type Db } from '../db.ts'
 import { lookupEval, lookupEvalByKey, type LichessEval } from '../lichess/evals.ts'
 import { fenKey as keyOf, positionKey, terminalState } from './replay.ts'
 import type { SearchResult } from './uci.ts'
@@ -61,13 +61,13 @@ const ours = (r: Record<string, unknown>): Evaluation =>
 
 /** Our search at the usual node budget. */
 export function stockfishEvaluation(db: Db, fenKey: string): Evaluation | null {
-  const r = db.prepare('SELECT engine, nodes, depth, lines_json FROM evals WHERE fen_key = ?').get(fenKey)
+  const r = prepared(db, 'SELECT engine, nodes, depth, lines_json FROM evals WHERE fen_key = ?').get(fenKey)
   return r ? ours(r) : null
 }
 
 /** Every search of ours, deepest first. */
 export function stockfishEvaluations(db: Db, fenKey: string): Evaluation[] {
-  const deep = db.prepare('SELECT engine, nodes, depth, lines_json FROM deep_evals WHERE fen_key = ? ORDER BY nodes DESC').all(fenKey).map(ours)
+  const deep = prepared(db, 'SELECT engine, nodes, depth, lines_json FROM deep_evals WHERE fen_key = ? ORDER BY nodes DESC').all(fenKey).map(ours)
   const usual = stockfishEvaluation(db, fenKey)
   return usual ? [...deep, usual] : deep
 }
@@ -84,7 +84,7 @@ export function evaluationsOf(db: Db, lichess: Db | null, fenKey: string, source
 
 /** The same, for a position known by its key, as games keep it. */
 export function evaluationsByKey(db: Db, lichess: Db | null, key: bigint): Evaluation[] {
-  const read = (table: string) => db.prepare(`SELECT engine, nodes, depth, lines_json FROM ${table} WHERE key = ? ORDER BY nodes DESC`).all(key).map(ours)
+  const read = (table: string) => prepared(db, `SELECT engine, nodes, depth, lines_json FROM ${table} WHERE key = ? ORDER BY nodes DESC`).all(key).map(ours)
   return [...fromLichess(lichess && lookupEvalByKey(lichess, key)), ...read('deep_evals'), ...read('evals')]
 }
 
@@ -99,10 +99,10 @@ export function storeEvaluation(db: Db, fenKey: string, engine: string, result: 
   if (!result.lines.length) throw new Error(`Engine returned no lines for ${fenKey}`)
   const lines: Line[] = result.lines.map((l) => ({ cp: l.cp, mate: l.mate, wdl: l.wdl, depth: l.depth, pv: l.pv.slice(0, 12) }))
   if (nodes === NODES) {
-    db.prepare('INSERT OR REPLACE INTO evals (fen_key, engine, nodes, depth, lines_json, created_at, key) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    prepared(db, 'INSERT OR REPLACE INTO evals (fen_key, engine, nodes, depth, lines_json, created_at, key) VALUES (?, ?, ?, ?, ?, ?, ?)')
       .run(fenKey, engine, NODES, result.depth, JSON.stringify(lines), Date.now(), positionKey(fenKey))
   } else {
-    db.prepare('INSERT OR REPLACE INTO deep_evals (fen_key, nodes, engine, depth, lines_json, created_at, key) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    prepared(db, 'INSERT OR REPLACE INTO deep_evals (fen_key, nodes, engine, depth, lines_json, created_at, key) VALUES (?, ?, ?, ?, ?, ?, ?)')
       .run(fenKey, nodes, engine, result.depth, JSON.stringify(lines), Date.now(), positionKey(fenKey))
   }
 }

@@ -2,7 +2,7 @@
  * Exact endgame results from the Lichess tablebase (https://tablebase.lichess.org), for positions
  * with 7 or fewer pieces, kings included. Each result is asked for once and kept for good.
  */
-import type { Db } from '../db.ts'
+import { prepared, type Db } from '../db.ts'
 import { lichessGetJson, type LichessGetOptions } from './http.ts'
 
 export const TABLEBASE_MAX_PIECES = 7
@@ -53,7 +53,7 @@ export interface TablebaseEntry {
 }
 
 export function readTablebase(db: Db, fen: string): TablebaseEntry | null {
-  const r = db.prepare('SELECT category, dtz, dtm, moves_json FROM tablebase WHERE fen = ?').get(tablebaseKey(fen))
+  const r = prepared(db, 'SELECT category, dtz, dtm, moves_json FROM tablebase WHERE fen = ?').get(tablebaseKey(fen))
   if (!r) return null
   return { category: String(r.category), dtz: r.dtz as number | null, dtm: r.dtm as number | null, moves: JSON.parse(String(r.moves_json)) }
 }

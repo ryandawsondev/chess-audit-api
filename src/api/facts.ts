@@ -1,6 +1,6 @@
 /** What can be worked out about one stored game: its phases, its Lichess opening, its moves, and the win chance at a ply. */
 import type * as Api from '../../docs/public/chess-audit-api-types.ts'
-import { transaction, type Db } from '../db.ts'
+import { prepared, transaction, type Db } from '../db.ts'
 import { loadGame } from '../engine/analyse.ts'
 import { Board } from '../engine/board.ts'
 import { divide, phaseAt, type Division, type Phase } from '../engine/divider.ts'
@@ -35,7 +35,7 @@ function savePhases(db: Db) {
 
 /** Where a game's phases start. Worked out once and kept. */
 export function phasesOf(db: Db, gameId: string): Division {
-  const kept = db.prepare('SELECT middlegame, endgame FROM game_phases WHERE game_id = ?').get(gameId)
+  const kept = prepared(db, 'SELECT middlegame, endgame FROM game_phases WHERE game_id = ?').get(gameId)
   if (kept) return { middle: kept.middlegame as number | null, end: kept.endgame as number | null }
   let waiting = unsaved.get(db)
   if (!waiting) unsaved.set(db, (waiting = new Map()))
@@ -51,8 +51,7 @@ export function phasesOf(db: Db, gameId: string): Division {
 
 /** The keys of a game's positions that say what its opening is, the start first. */
 export function keysOf(db: Db, index: OpeningIndex, gameId: string): bigint[] {
-  const read = db.prepare('SELECT key FROM game_positions WHERE game_id = ? AND ply <= ? ORDER BY ply')
-  read.setReadBigInts(true)
+  const read = prepared(db, 'SELECT key FROM game_positions WHERE game_id = ? AND ply <= ? ORDER BY ply', true)
   return openingKeys(index, (toPly = 1e6) => read.all(gameId, toPly).map((r) => r.key as bigint))
 }
 
@@ -78,9 +77,7 @@ export function whiteWin(p: Pick<ReplayedPosition, 'terminal' | 'sideToMove'>, e
 
 /** A player's win chance after `ply` half-moves of a game, if that position has been evaluated. */
 export function winChanceAt(ctx: AppContext, gameId: string, ply: number, colour: Api.Colour): number | null {
-  const read = ctx.db.prepare('SELECT gp.key, gp.move, g.initial_fen FROM game_positions gp JOIN games g ON g.id = gp.game_id WHERE gp.game_id = ? AND gp.ply = ?')
-  read.setReadBigInts(true)
-  const at = read.get(gameId, ply)
+  const at = prepared(ctx.db, 'SELECT gp.key, gp.move, g.initial_fen FROM game_positions gp JOIN games g ON g.id = gp.game_id WHERE gp.game_id = ? AND gp.ply = ?', true).get(gameId, ply)
   if (!at) return null // the game was shorter
   // Only a game's last position can be over by the rules, so only there are the moves played again.
   const terminal = at.move === null ? loadGame(ctx.db, gameId).positions[ply]?.terminal ?? null : null
@@ -139,7 +136,7 @@ export function moveFilter(ctx: AppContext, args: Record<string, string>) {
 
 /** A game's moves after `from` half-moves and up to `to`, each with the position after it if `fens` is set. */
 export function movesOf(ctx: AppContext, g: Row, { from, to }: { from: number; to: number }, fens: boolean): Api.GameMove[] {
-  const rows = ctx.db.prepare('SELECT ply, color, san, clock_ms, spent_ms FROM moves WHERE game_id = ? AND ply <= ? ORDER BY ply').all(String(g.id), Math.min(to, 1e6))
+  const rows = prepared(ctx.db, 'SELECT ply, color, san, clock_ms, spent_ms FROM moves WHERE game_id = ? AND ply <= ? ORDER BY ply').all(String(g.id), Math.min(to, 1e6))
   // Variants have rules of their own, so their positions can't be worked out here.
   const board = fens && g.rules === 'chess' ? new Board(g.initial_fen === null ? STANDARD_START : String(g.initial_fen)) : null
   let readable = board !== null

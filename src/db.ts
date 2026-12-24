@@ -1,10 +1,29 @@
 /** This API's own database: players, games, our evaluations, cached Lichess answers, jobs and keys. */
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
+import { DatabaseSync, type StatementSync } from 'node:sqlite'
 import { positionKey } from './engine/replay.ts'
 
 export type Db = DatabaseSync
+
+const statements = new WeakMap<Db, Map<string, StatementSync>>()
+
+/**
+ * A statement prepared once and used again, for the small queries run for every game or position. Its
+ * integers are numbers, or with `big` bigints. Only for `get`, `all` and `run`, which finish at once.
+ */
+export function prepared(db: Db, sql: string, big = false): StatementSync {
+  let known = statements.get(db)
+  if (!known) statements.set(db, (known = new Map()))
+  const name = big ? `big ${sql}` : sql
+  let statement = known.get(name)
+  if (!statement) {
+    statement = db.prepare(sql)
+    if (big) statement.setReadBigInts(true)
+    known.set(name, statement)
+  }
+  return statement
+}
 
 const SCHEMA = `
 PRAGMA journal_mode = WAL;
@@ -365,6 +384,8 @@ export function openDb(path: string): Db {
     }
   }
   db.exec(SCHEMA)
+  // Read the file through memory instead of copying each page out of it: 15 to 55% faster (2026-12-24).
+  db.exec('PRAGMA mmap_size = 2000000000')
   db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`)
   return db
 }

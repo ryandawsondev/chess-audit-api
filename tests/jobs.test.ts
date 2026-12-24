@@ -137,6 +137,16 @@ test('analysis: games are marked analysed newest first as their positions come i
   db.close()
 })
 
+test('analysis: a game that keeps crashing the engines is skipped, and does not fail the job', { skip: enginePath ? false : 'Stockfish not installed' }, async () => {
+  const db = openDb(':memory:')
+  storeGame(db, 'chesscom', 'bob', normalizeGame(game('a')))
+  // Every search is stopped at once, as a hung one would be, on more engines than the crashes allowed in a row.
+  const summary = await analyseGames(db, null, ['a'], { enginePath, engines: 7, tablebase: false, searchTimeoutMs: 0 })
+  assert.deepEqual([summary.games_analysed, summary.games_failed], [0, 1])
+  assert.equal(liveEngineCount(), 0)
+  db.close()
+})
+
 /** A game whose every position already has an evaluation at the usual budget. */
 const evaluatedGame = (db: Db) => {
   storeGame(db, 'chesscom', 'bob', normalizeGame(game('a')))

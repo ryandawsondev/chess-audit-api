@@ -5,7 +5,7 @@
 import { existsSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import type { Db } from '../db.ts'
+import { prepared, type Db } from '../db.ts'
 
 export const PUZZLE_TABLES = `
 CREATE TABLE IF NOT EXISTS puzzles (
@@ -97,6 +97,6 @@ export type LichessData = 'openings' | 'puzzles' | 'evals'
 
 /** Details of one import, or null if that data isn't there. */
 export function importInfo(db: Db | null, data: LichessData): Record<string, unknown> | null {
-  const row = db?.prepare('SELECT value FROM meta WHERE key = ?').get(data)
+  const row = db && prepared(db, 'SELECT value FROM meta WHERE key = ?').get(data)
   return row ? JSON.parse(String(row.value)) : null
 }

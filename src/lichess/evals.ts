@@ -22,7 +22,7 @@ import { Readable } from 'node:stream'
 import { once } from 'node:events'
 import { availableParallelism } from 'node:os'
 import { Worker } from 'node:worker_threads'
-import { transaction, type Db } from '../db.ts'
+import { prepared, transaction, type Db } from '../db.ts'
 import { positionKey } from '../engine/replay.ts'
 import { EVALS_TABLE } from './db.ts'
 import { lichessUserAgent } from './http.ts'
@@ -328,7 +328,7 @@ export function lookupEval(db: Db, fenKey: string): LichessEval | null {
 }
 
 export function lookupEvalByKey(db: Db, key: bigint): LichessEval | null {
-  return readRow(db.prepare(SELECT_EVAL).get(key))
+  return readRow(prepared(db, SELECT_EVAL).get(key))
 }
 
 function readRow(r: Record<string, unknown> | undefined): LichessEval | null {
